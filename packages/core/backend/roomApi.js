@@ -30,6 +30,7 @@ const NTP_INITIAL_MS   = 50    // fast burst interval
 const NTP_STEADY_MS    = 2500  // steady state interval
 const PROBE_GAP_MS     = 25    // gap between probe pair (avoids TCP coalescing)
 const PROBE_GAP_TOL_MS = 15    // purity tolerance (loosened for BLE radio jitter)
+const NTP_RTT_CAP_MS   = 500   // discard any RTT above this — blob/GC congestion, not clock
 
 let ntpOffset  = 0
 let ntpSynced  = false
@@ -290,6 +291,14 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
 
   // pure pair — keep lower-RTT measurement
   const best = first.rtt <= m.rtt ? first : m
+
+  // sanity cap: blob fetch / GC can block BLE radio, making both probes equally
+  // delayed — passes purity check but RTT is thousands of ms. Discard.
+  if (best.rtt > NTP_RTT_CAP_MS) {
+    console.error('[ntp] congested pair rtt:', best.rtt.toFixed(1) + 'ms — discarded (>' + NTP_RTT_CAP_MS + 'ms cap)')
+    return
+  }
+
   if (_measurements.length >= NTP_MAX) _measurements.shift()
   _measurements.push(best)
 

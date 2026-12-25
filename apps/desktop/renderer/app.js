@@ -188,7 +188,11 @@ $('upload-btn').onclick = async () => {
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
-  files.forEach(f => libraryMap.set(f.name, f.url))
+  files.forEach(f => {
+    libraryMap.set(f.name, f.url)
+    // preload buffer eagerly so play commands don't block on fetch
+    loadBuffer(f.url).catch(() => {})
+  })
   if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
   list.innerHTML = files.map(f => `
     <div class="track">
@@ -231,11 +235,16 @@ async function onRemotePlay(audioKey, delayMs, position) {
   const url = libraryMap.get(audioKey)
   if (!url) return
   currentAudioKey = audioKey
+  // Capture scheduled audio time BEFORE the async fetch.
+  // If fetch takes longer than delayMs, we compensate by advancing the offset.
+  const audioStartTime = delayMsToAudioTime(delayMs)
   try {
     const buffer = await loadBuffer(url)
-    const audioStartTime = delayMsToAudioTime(delayMs)
-    const offsetSeconds = position != null ? position : 0
-    startSource(buffer, audioStartTime, offsetSeconds)
+    const now = delayMsToAudioTime(0)  // audioCtx.currentTime equivalent
+    const late = Math.max(0, now - audioStartTime)  // seconds we overran
+    const offsetSeconds = (position != null ? position : 0) + late
+    const scheduleAt = Math.max(audioStartTime, now + 0.010)  // at least 10ms ahead
+    startSource(buffer, scheduleAt, offsetSeconds)
     $('now-playing').textContent = '▶ ' + audioKey
     updatePlayPauseBtn()
   } catch (e) {
