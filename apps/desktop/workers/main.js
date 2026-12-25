@@ -48,10 +48,11 @@ import('@pearplay/core/backend/roomApi.js')
 
 on('joinRoom', async ({ topic }) => {
   await roomApi.joinRoom({ topic })
+  roomApi.startNtp()
   roomApi.onRoomUpdate((op) => {
-    if (op.type === 'track-added') {
-      pipe.write(JSON.stringify({ event: 'track-added', name: op.name }))
-    }
+    if (op.type === 'track-added') pipe.write(JSON.stringify({ event: 'track-added', name: op.name }))
+    if (op.type === 'play') pipe.write(JSON.stringify({ event: 'play', audioKey: op.audioKey, serverTimeToExecute: op.serverTimeToExecute }))
+    if (op.type === 'pause') pipe.write(JSON.stringify({ event: 'pause', serverTimeToExecute: op.serverTimeToExecute }))
   })
   return { done: true }
 })

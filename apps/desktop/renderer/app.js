@@ -9,6 +9,7 @@ let currentTopic = null
 let queue = []
 let blobOrigin = null
 let audioEl = document.getElementById('audio-el')
+const libraryMap = new Map()  // name -> url
 
 // ─── RPC ─────────────────────────────────────────────────────────────────────
 
@@ -27,7 +28,9 @@ bridge.onWorkerIPC(WORKER, (data) => {
   if (!msg.id) {
     if (msg.event === 'worker-ready') onWorkerReady(msg.blobOrigin)
     if (msg.event === 'worker-error') setStatus('Worker error: ' + msg.error)
-    if (msg.event === 'track-added') { setStatus('New track: ' + msg.name); refreshLibrary() }
+    if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
+    if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.serverTimeToExecute)
+    if (msg.event === 'pause') onRemotePause(msg.serverTimeToExecute)
     return
   }
   const p = pending.get(msg.id)
@@ -113,6 +116,7 @@ $('upload-btn').onclick = async () => {
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
+  files.forEach(f => libraryMap.set(f.name, f.url))
   if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
   list.innerHTML = files.map(f => `
     <div class="track">
@@ -141,22 +145,37 @@ window.playNow = (name, encodedUrl) => {
   $('now-playing').textContent = '▶ ' + name
 }
 
+function onRemotePlay(audioKey, serverTimeToExecute) {
+  const url = libraryMap.get(audioKey)
+  if (!url) return
+  audioEl.src = url
+  const delay = serverTimeToExecute - (Date.now() + ntpOffset)
+  const wait = Math.max(0, delay)
+  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + audioKey }, wait)
+}
+
+function onRemotePause(serverTimeToExecute) {
+  const delay = serverTimeToExecute - (Date.now() + ntpOffset)
+  const wait = Math.max(0, delay)
+  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, wait)
+}
+
 $('play-btn').onclick = async () => {
   if (!queue.length) return
   const { audioKey, name, url } = queue[0]
   const serverTimeToExecute = Date.now() + ntpOffset + 2000
 
+  // play locally
   audioEl.src = url
-  const delay = serverTimeToExecute - Date.now()
-  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name }, delay)
+  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name }, 2000)
 
+  // broadcast to peers
   await send('schedulePlay', { audioKey, serverTimeToExecute })
 }
 
 $('pause-btn').onclick = async () => {
   const serverTimeToExecute = Date.now() + ntpOffset + 300
-  const delay = serverTimeToExecute - Date.now()
-  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, delay)
+  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, 300)
   await send('schedulePause', { serverTimeToExecute })
 }
 

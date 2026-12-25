@@ -4,6 +4,8 @@ import Hyperblobs from 'hyperblobs'
 import Hyperbee from 'hyperbee'
 import hyperCoreCrypto from 'hypercore-crypto'
 import b4a from 'b4a'
+import Protomux from 'protomux'
+import c from 'compact-encoding'
 import { initTransport, start, suspend, resume, destroy as destroyTransport, setOnline, status } from './transport.js'
 
 let store = null
@@ -14,6 +16,9 @@ let keyPair = null
 let roomTopic = null
 let _onUpdate = null
 
+// open protomux channels for broadcasting play/pause/ntp
+const channels = new Set()
+
 // remote peers: beeKey hex -> { bee, blobCore }
 const remotePeers = new Map()
 
@@ -23,6 +28,7 @@ const NTP_ALPHA = 0.2
 let ntpOffset = 0
 let ntpSamples = []
 let ntpSynced = false
+let _ntpTimer = null
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
@@ -58,36 +64,64 @@ export async function joinRoom({ topic }) {
       store.replicate(conn)
       conn.on('error', () => {})
 
-      // Send our core keys directly on the connection — same pattern as hyperchat DM
-      const hello = b4a.from(JSON.stringify({
-        _pearplay: true,
-        coreKey: b4a.toString(blobs.core.key, 'hex'),
-        beeKey: b4a.toString(bee.core.key, 'hex')
-      }))
-      conn.write(hello)
-      console.error('[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
-
-      // Receive peer's core keys
-      conn.on('data', (data) => {
-        try {
-          const msg = JSON.parse(b4a.toString(data))
-          if (msg._pearplay) {
-            console.error('[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
-            _openRemotePeer(msg).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
+      // Open a named protomux channel — completely separate from corestore replication
+      const mux = Protomux.from(conn)
+      const ch = mux.createChannel({
+        protocol: 'pearplay/v1',
+        onopen () {
+          // send hello with our core keys
+          const hello = JSON.stringify({
+            coreKey: b4a.toString(blobs.core.key, 'hex'),
+            beeKey: b4a.toString(bee.core.key, 'hex')
+          })
+          this.messages[0].send(b4a.from(hello))
+          console.error('[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
+          channels.add(this)
+        },
+        onclose () {
+          channels.delete(this)
+        },
+        messages: [
+          {
+            encoding: c.raw,
+            onmessage (raw, ch) {
+              try {
+                const msg = JSON.parse(b4a.toString(raw))
+                if (msg.beeKey && msg.coreKey) {
+                  console.error('[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
+                  _openRemotePeer(msg).then(() => {
+                    if (_onUpdate) _onUpdate({ type: 'track-added' })
+                  }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
+                } else if (msg.type === 'ntp-ping') {
+                  ch.messages[0].send(b4a.from(JSON.stringify({ type: 'ntp-pong', t0: msg.t0, t1: Date.now(), t2: Date.now() })))
+                } else if (msg.type === 'ntp-pong') {
+                  handleNtpPong(msg)
+                } else if (msg.type === 'play' || msg.type === 'pause') {
+                  if (_onUpdate) _onUpdate(msg)
+                }
+              } catch {}
+            }
           }
-        } catch {}
+        ]
       })
+      if (ch) ch.open()
     }
   })
 
   await start()
 }
 
+function _broadcast (msg) {
+  const data = b4a.from(JSON.stringify(msg))
+  for (const ch of channels) {
+    try { ch.messages[0].send(data) } catch {}
+  }
+}
+
 async function applyOp(batch) {
   for (const node of batch) {
     try {
       const op = JSON.parse(b4a.toString(node.value))
-      if (op.type === 'ntp-reply') handleNtpReply(op)
       if (_onUpdate) _onUpdate(op)
     } catch {}
   }
@@ -106,6 +140,10 @@ async function _openRemotePeer({ coreKey, beeKey }) {
   await remoteBee.ready()
   remotePeers.set(beeKey, { bee: remoteBee, blobCore: remoteBlob })
   console.error('[roomApi] opened remote peer bee:', beeKey.slice(0, 8))
+
+  remoteBeeCore.on('append', () => {
+    if (_onUpdate) _onUpdate({ type: 'track-added' })
+  })
 }
 
 // ─── Audio ───────────────────────────────────────────────────────────────────
@@ -115,7 +153,6 @@ export async function addAudioFile({ name, buf }) {
   const coreKey = b4a.toString(blobs.core.key, 'hex')
   const entry = { name, blobId, coreKey, size: buf.length, addedAt: Date.now() }
   await bee.put('/audio/' + name, entry)
-  base?.append(JSON.stringify({ type: 'track-added', name, coreKey, size: buf.length })).catch(() => {})
   return { name, blobId, coreKey }
 }
 
@@ -129,6 +166,7 @@ export async function listAudioFiles() {
   const entries = []
 
   const readBee = async (b) => {
+    try { await b.update() } catch {}
     for await (const node of b.createReadStream({ gte: '/audio/', lt: '/audio/~' })) {
       if (!seen.has(node.value.name)) {
         seen.add(node.value.name)
@@ -148,30 +186,26 @@ export async function listAudioFiles() {
 // ─── Playback scheduling ─────────────────────────────────────────────────────
 
 export async function schedulePlay({ audioKey, serverTimeToExecute }) {
-  base?.append(JSON.stringify({ type: 'play', audioKey, serverTimeToExecute })).catch(() => {})
+  _broadcast({ type: 'play', audioKey, serverTimeToExecute })
 }
 
 export async function schedulePause({ serverTimeToExecute }) {
-  base?.append(JSON.stringify({ type: 'pause', serverTimeToExecute })).catch(() => {})
+  _broadcast({ type: 'pause', serverTimeToExecute })
 }
 
-export async function appendToQueue({ audioKey, name }) {
-  base?.append(JSON.stringify({ type: 'queue-add', audioKey, name })).catch(() => {})
-}
+export async function appendToQueue({ audioKey, name }) {}
 
 // ─── NTP ─────────────────────────────────────────────────────────────────────
 
-export async function sendNtpRequest() {
-  const t0 = Date.now()
-  await base.append(JSON.stringify({
-    type: 'ntp-request', t0,
-    from: keyPair.publicKey.toString('hex')
-  }))
-  return t0
+export function startNtp() {
+  if (_ntpTimer) return
+  _ntpTimer = setInterval(() => {
+    if (channels.size === 0) return
+    _broadcast({ type: 'ntp-ping', t0: Date.now() })
+  }, 2000)
 }
 
-function handleNtpReply({ t0, t1, t2, to }) {
-  if (to !== keyPair.publicKey.toString('hex')) return
+function handleNtpPong({ t0, t1, t2 }) {
   const t3 = Date.now()
   const offset = ((t1 - t0) + (t2 - t3)) / 2
   ntpSamples.push(offset)
@@ -179,6 +213,7 @@ function handleNtpReply({ t0, t1, t2, to }) {
   ntpOffset = ntpSamples.reduce((a, b, i) =>
     i === 0 ? b : a * (1 - NTP_ALPHA) + b * NTP_ALPHA, 0)
   ntpSynced = ntpSamples.length >= NTP_MIN
+  console.error('[roomApi] ntp sample', ntpSamples.length + '/' + NTP_MIN, 'offset:', ntpOffset.toFixed(1) + 'ms')
 }
 
 export function getNtpState() {
@@ -196,6 +231,7 @@ export async function suspendRoom() { await suspend() }
 export async function resumeRoom() { await resume({ keyPair, topic: roomTopic }) }
 
 export async function destroy() {
+  if (_ntpTimer) { clearInterval(_ntpTimer); _ntpTimer = null }
   await destroyTransport()
   await base?.close()
   await bee?.close()
@@ -203,4 +239,5 @@ export async function destroy() {
   await store?.close()
   store = null; base = null; blobs = null; bee = null
   remotePeers.clear()
+  channels.clear()
 }
