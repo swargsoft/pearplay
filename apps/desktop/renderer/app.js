@@ -32,6 +32,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
     if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs)
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
+    if (msg.event === 'sync') onRemoteSync(msg)
     if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
     return
   }
@@ -65,6 +66,7 @@ $('create-btn').onclick = async () => {
   crypto.getRandomValues(bytes)
   const topic = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
   $('topic-input').value = topic
+  isHost = true
   await joinRoom(topic)
 }
 
@@ -196,7 +198,7 @@ $('playpause-btn').onclick = async () => {
     // pause
     const serverTimeToExecute = Date.now() + 300
     setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ ' + name; updatePlayPauseBtn() }, 300)
-    await send('schedulePause', { serverTimeToExecute })
+    await send('schedulePause', { delayMs: 300 })
     return
   }
 
@@ -205,9 +207,8 @@ $('playpause-btn').onclick = async () => {
     currentAudioKey = audioKey
     audioEl.src = url
   }
-  const serverTimeToExecute = Date.now() + 2000
   setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
-  await send('schedulePlay', { audioKey, serverTimeToExecute })
+  await send('schedulePlay', { audioKey, delayMs: 2000 })
 }
 
 audioEl.ontimeupdate = () => {
@@ -217,6 +218,24 @@ audioEl.ontimeupdate = () => {
 audioEl.onplay = () => updatePlayPauseBtn()
 audioEl.onpause = () => updatePlayPauseBtn()
 audioEl.onended = () => { $('now-playing').textContent = 'Nothing playing'; updatePlayPauseBtn() }
+
+// ─── Sync heartbeat ───────────────────────────────────────────────────────────────
+
+let isHost = false
+
+setInterval(() => {
+  if (!isHost || audioEl.paused || !currentAudioKey) return
+  send('broadcastSync', { audioKey: currentAudioKey, position: audioEl.currentTime }).catch(() => {})
+}, 2000)
+
+async function onRemoteSync({ audioKey, position, serverTime }) {
+  if (isHost) return  // host never seeks to its own broadcast
+  if (audioEl.paused || currentAudioKey !== audioKey) return
+  const { seek } = await send('handleSync', {
+    audioKey, position, serverTime, currentPosition: audioEl.currentTime
+  })
+  if (seek != null) audioEl.currentTime = seek
+}
 
 // ─── Status polling ───────────────────────────────────────────────────────────
 

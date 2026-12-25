@@ -98,7 +98,7 @@ export async function joinRoom({ topic }) {
                   _openRemotePeer(msg).then(() => {
                     if (_onUpdate) _onUpdate({ type: 'track-added' })
                   }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
-                } else if (msg.type === 'play' || msg.type === 'pause') {
+                } else if (msg.type === 'play' || msg.type === 'pause' || msg.type === 'sync') {
                   if (_onUpdate) _onUpdate(msg)
                 }
               } catch {}
@@ -212,6 +212,8 @@ export async function listAudioFiles() {
 
 // ─── Playback scheduling ─────────────────────────────────────────────────────
 
+const SYNC_THRESHOLD_S = 0.10  // seek if drift > 100ms
+
 export async function schedulePlay({ audioKey, serverTimeToExecute }) {
   _broadcast({ type: 'play', audioKey, serverTimeToExecute })
 }
@@ -221,6 +223,25 @@ export async function schedulePause({ serverTimeToExecute }) {
 }
 
 export async function appendToQueue({ audioKey, name }) {}
+
+// host calls this periodically with its current playback position
+export function broadcastSync({ audioKey, position }) {
+  if (channels.size === 0) return
+  _broadcast({ type: 'sync', audioKey, position, serverTime: Date.now() })
+}
+
+// joiner calls this when it receives a sync message
+// returns seek target in seconds, or null if within threshold
+export function handleSync({ audioKey, position, serverTime, currentPosition }) {
+  const transitSec = Math.max(0, (Date.now() + ntpOffset - serverTime)) / 1000
+  const hostPosition = position + transitSec
+  const drift = hostPosition - currentPosition
+  if (Math.abs(drift) > SYNC_THRESHOLD_S) {
+    console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms — seeking to', hostPosition.toFixed(3) + 's')
+    return hostPosition
+  }
+  return null
+}
 
 // ─── NTP (beatsync coded probe pair / Huygens algorithm) ─────────────────────
 //

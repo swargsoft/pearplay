@@ -61,6 +61,9 @@ on('joinRoom', async ({ topic }) => {
       const delayMs = Math.max(0, op.serverTimeToExecute - (Date.now() + offset))
       pipe.write(JSON.stringify({ event: 'pause', delayMs }))
     }
+    if (op.type === 'sync') {
+      pipe.write(JSON.stringify({ event: 'sync', audioKey: op.audioKey, position: op.position, serverTime: op.serverTime }))
+    }
   })
   return { done: true }
 })
@@ -109,13 +112,23 @@ on('appendToQueue', async ({ audioKey, name }) => {
   return { done: true }
 })
 
-on('schedulePlay', async ({ audioKey, serverTimeToExecute }) => {
-  await roomApi.schedulePlay({ audioKey, serverTimeToExecute })
+on('broadcastSync', ({ audioKey, position }) => {
+  roomApi.broadcastSync({ audioKey, position })
   return { done: true }
 })
 
-on('schedulePause', async ({ serverTimeToExecute }) => {
-  await roomApi.schedulePause({ serverTimeToExecute })
+on('handleSync', ({ audioKey, position, serverTime, currentPosition }) => {
+  const seek = roomApi.handleSync({ audioKey, position, serverTime, currentPosition })
+  return { seek }
+})
+
+on('schedulePlay', async ({ audioKey, delayMs }) => {
+  await roomApi.schedulePlay({ audioKey, serverTimeToExecute: Date.now() + delayMs })
+  return { done: true }
+})
+
+on('schedulePause', async ({ delayMs }) => {
+  await roomApi.schedulePause({ serverTimeToExecute: Date.now() + delayMs })
   return { done: true }
 })
 
