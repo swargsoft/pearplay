@@ -9,8 +9,74 @@ let currentTopic = null
 let queue = []
 let blobOrigin = null
 let currentAudioKey = null
-let audioEl = document.getElementById('audio-el')
-const libraryMap = new Map()  // name -> url
+let isHost = false
+
+const libraryMap = new Map()   // name -> url
+const bufferMap = new Map()    // url -> AudioBuffer
+
+// ─── Web Audio ────────────────────────────────────────────────────────────────
+
+const audioCtx = new AudioContext()
+const masterGain = audioCtx.createGain()
+masterGain.connect(audioCtx.destination)
+
+let sourceNode = null          // current AudioBufferSourceNode
+let playbackStartCtxTime = 0   // audioCtx.currentTime when playback started
+let playbackOffset = 0         // track position (seconds) at that start
+
+// Convert a delayMs (from NTP-corrected wall clock) to audioCtx schedule time.
+// Uses getOutputTimestamp() to bridge performance.now() → audioCtx.currentTime,
+// correcting for drift between system clock and audio hardware clock.
+function delayMsToAudioTime(delayMs) {
+  const ts = audioCtx.getOutputTimestamp()
+  if (ts.contextTime && ts.performanceTime) {
+    return ts.contextTime + (performance.now() + delayMs - ts.performanceTime) / 1000
+  }
+  // fallback if getOutputTimestamp not available
+  return audioCtx.currentTime + delayMs / 1000
+}
+
+function getCurrentPosition() {
+  if (!sourceNode || audioCtx.state !== 'running') return playbackOffset
+  return playbackOffset + (audioCtx.currentTime - playbackStartCtxTime)
+}
+
+async function loadBuffer(url) {
+  if (bufferMap.has(url)) return bufferMap.get(url)
+  const res = await fetch(url)
+  const ab = await res.arrayBuffer()
+  const buf = await audioCtx.decodeAudioData(ab)
+  bufferMap.set(url, buf)
+  return buf
+}
+
+function startSource(buffer, audioStartTime, offsetSeconds) {
+  // stop previous
+  if (sourceNode) {
+    try { sourceNode.onended = null; sourceNode.stop(); sourceNode.disconnect() } catch {}
+  }
+  const src = audioCtx.createBufferSource()
+  src.buffer = buffer
+  src.connect(masterGain)
+  src.start(audioStartTime, offsetSeconds)
+  sourceNode = src
+  playbackStartCtxTime = audioStartTime
+  playbackOffset = offsetSeconds
+  src.onended = () => {
+    if (sourceNode === src) {
+      $('now-playing').textContent = 'Nothing playing'
+      updatePlayPauseBtn()
+    }
+  }
+}
+
+function stopSource(audioStopTime) {
+  if (!sourceNode) return
+  const elapsed = audioStopTime - playbackStartCtxTime
+  playbackOffset = playbackOffset + elapsed
+  try { sourceNode.stop(audioStopTime) } catch {}
+  sourceNode = null
+}
 
 // ─── RPC ─────────────────────────────────────────────────────────────────────
 
@@ -32,7 +98,6 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
     if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs, msg.position)
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
-    if (msg.event === 'sync') onRemoteSync(msg)
     if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
     return
   }
@@ -62,6 +127,7 @@ function onWorkerReady(origin) {
 // ─── Room ────────────────────────────────────────────────────────────────────
 
 $('create-btn').onclick = async () => {
+  await audioCtx.resume()
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   const topic = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
@@ -71,6 +137,7 @@ $('create-btn').onclick = async () => {
 }
 
 $('join-btn').onclick = async () => {
+  await audioCtx.resume()
   const topic = $('topic-input').value.trim()
   if (topic) await joinRoom(topic)
 }
@@ -127,7 +194,6 @@ async function refreshLibrary() {
       <span class="track-name">🎵 ${f.name}</span>
       <span class="track-size">${(f.size / 1024).toFixed(1)} KB</span>
       <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')">+ Queue</button>
-      <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="playNow('${f.name}','${encodeURIComponent(f.url)}')">▶</button>
     </div>
   `).join('')
 }
@@ -138,6 +204,8 @@ window.addToQueue = async (name, encodedUrl) => {
   queue.push({ audioKey: name, name, url })
   updatePlayPauseBtn()
   setStatus(`Queued: ${name}`)
+  // preload buffer
+  loadBuffer(url).catch(() => {})
 }
 
 // ─── Playback ─────────────────────────────────────────────────────────────────
@@ -155,90 +223,80 @@ function updatePlayPauseBtn() {
     return
   }
   btn.disabled = false
-  btn.textContent = audioEl.paused ? '▶ Play' : '⏸ Pause'
+  btn.textContent = sourceNode ? '⏸ Pause' : '▶ Play'
 }
 
-window.playNow = (name, encodedUrl) => {
-  const url = decodeURIComponent(encodedUrl)
-  currentAudioKey = name
-  audioEl.src = url
-  audioEl.play()
-  $('now-playing').textContent = '▶ ' + name
-  updatePlayPauseBtn()
-}
-
-function onRemotePlay(audioKey, delayMs, position) {
+async function onRemotePlay(audioKey, delayMs, position) {
   const url = libraryMap.get(audioKey)
   if (!url) return
-  if (currentAudioKey !== audioKey) {
-    currentAudioKey = audioKey
-    audioEl.src = url
-  }
-  // seek to host's position so resume starts from the same spot
-  if (position != null) audioEl.currentTime = position
-  setTimeout(() => {
-    audioEl.playbackRate = 1.0
-    audioEl.play()
+  currentAudioKey = audioKey
+  try {
+    const buffer = await loadBuffer(url)
+    const audioStartTime = delayMsToAudioTime(delayMs)
+    const offsetSeconds = position != null ? position : 0
+    startSource(buffer, audioStartTime, offsetSeconds)
     $('now-playing').textContent = '▶ ' + audioKey
     updatePlayPauseBtn()
-  }, delayMs)
+  } catch (e) {
+    console.error('[play] failed:', e.message)
+  }
 }
 
 function onRemotePause(delayMs) {
-  setTimeout(() => {
-    audioEl.pause()
-    $('now-playing').textContent = '⏸ ' + (currentAudioKey || 'Paused')
-    updatePlayPauseBtn()
-  }, delayMs)
+  const audioStopTime = delayMsToAudioTime(delayMs)
+  stopSource(audioStopTime)
+  $('now-playing').textContent = '⏸ ' + (currentAudioKey || 'Paused')
+  updatePlayPauseBtn()
 }
 
 $('playpause-btn').onclick = async () => {
   if (!queue.length) return
+  await audioCtx.resume()
   const { audioKey, name, url } = queue[0]
 
-  if (!audioEl.paused) {
+  if (sourceNode) {
     // pause
-    const serverTimeToExecute = Date.now() + 300
-    setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ ' + name; updatePlayPauseBtn() }, 300)
-    await send('schedulePause', { delayMs: 300 })
+    const stopDelayMs = 300
+    const audioStopTime = delayMsToAudioTime(stopDelayMs)
+    stopSource(audioStopTime)
+    $('now-playing').textContent = '⏸ ' + name
+    updatePlayPauseBtn()
+    await send('schedulePause', { delayMs: stopDelayMs })
     return
   }
 
-  // play — only reset src if track changed
-  if (currentAudioKey !== audioKey) {
-    currentAudioKey = audioKey
-    audioEl.src = url
+  // play — resume from current position
+  currentAudioKey = audioKey
+  const position = playbackOffset  // resume from where we stopped
+  const playDelayMs = 2000
+  try {
+    const buffer = await loadBuffer(url)
+    const audioStartTime = delayMsToAudioTime(playDelayMs)
+    startSource(buffer, audioStartTime, position)
+    $('now-playing').textContent = '▶ ' + name
+    updatePlayPauseBtn()
+  } catch (e) {
+    console.error('[play] failed:', e.message)
   }
-  const position = audioEl.currentTime
-  setTimeout(() => { audioEl.playbackRate = 1.0; audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
-  await send('schedulePlay', { audioKey, delayMs: 2000, position })
+  await send('schedulePlay', { audioKey, delayMs: playDelayMs, position })
 }
 
-audioEl.ontimeupdate = () => {
-  if (!audioEl.duration) return
-  $('progress-bar').style.width = (audioEl.currentTime / audioEl.duration * 100) + '%'
-}
-audioEl.onplay = () => updatePlayPauseBtn()
-audioEl.onpause = () => updatePlayPauseBtn()
-audioEl.onended = () => { $('now-playing').textContent = 'Nothing playing'; updatePlayPauseBtn() }
-
-// ─── Sync heartbeat ───────────────────────────────────────────────────────────────
-
-let isHost = false
+// ─── Progress bar ─────────────────────────────────────────────────────────────
 
 setInterval(() => {
-  if (!isHost || audioEl.paused || !currentAudioKey) return
-  send('broadcastSync', { audioKey: currentAudioKey, position: audioEl.currentTime }).catch(() => {})
-}, 2000)
+  if (!sourceNode) return
+  const buf = bufferMap.get(libraryMap.get(currentAudioKey))
+  if (!buf) return
+  const pos = getCurrentPosition()
+  $('progress-bar').style.width = (pos / buf.duration * 100) + '%'
+}, 250)
 
-async function onRemoteSync({ audioKey, position, serverTime }) {
-  if (isHost) return
-  if (audioEl.paused || currentAudioKey !== audioKey) return
-  const { rate } = await send('handleSync', {
-    audioKey, position, serverTime, currentPosition: audioEl.currentTime
-  })
-  if (rate != null) audioEl.playbackRate = rate
-}
+// ─── Sync heartbeat ───────────────────────────────────────────────────────────
+
+setInterval(() => {
+  if (!isHost || !sourceNode || !currentAudioKey) return
+  send('broadcastSync', { audioKey: currentAudioKey, position: getCurrentPosition() }).catch(() => {})
+}, 2000)
 
 // ─── Status polling ───────────────────────────────────────────────────────────
 
