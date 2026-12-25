@@ -20,12 +20,9 @@ Built on the [Holepunch/Pear](https://docs.pears.com) stack: Hyperblobs (audio s
 git clone <your-repo-url> pearplay
 cd pearplay
 npm install
+node node_modules/electron/install.js   # downloads the Electron binary
+xattr -cr node_modules/electron/dist/Electron.app   # macOS only
 ```
-
-> **macOS only — after every `npm install`**, remove the Electron quarantine flag or it will refuse to launch:
-> ```bash
-> xattr -cr node_modules/electron/dist/Electron.app
-> ```
 
 ---
 
