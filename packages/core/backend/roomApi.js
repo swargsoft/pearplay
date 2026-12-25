@@ -8,13 +8,14 @@ import { initTransport, start, suspend, resume, destroy as destroyTransport, set
 
 let store = null
 let base = null
-let blobs = null      // Hyperblobs — stores raw audio bytes
-let bee = null        // Hyperbee — stores { name, blobId, coreKey, size } index
+let blobs = null
+let bee = null
+let manifest = null   // shared append-only core keyed from room topic — announces peer core keys
 let keyPair = null
 let roomTopic = null
 let _onUpdate = null
 
-// remote peers: key hex -> { bee, blobs core }
+// remote peers: beeKey hex -> { bee, blobCore }
 const remotePeers = new Map()
 
 // NTP
@@ -47,6 +48,19 @@ export async function ready({ storage }) {
 export async function joinRoom({ topic }) {
   roomTopic = Buffer.isBuffer(topic) ? topic : Buffer.from(topic, 'hex')
 
+  // Own manifest: one block { coreKey, beeKey }, keyed from own pubkey+topic so
+  // any peer who knows our pubkey can derive and replicate it.
+  const manifestSeed = hyperCoreCrypto.hash([keyPair.publicKey, roomTopic])
+  const manifestKP = hyperCoreCrypto.keyPair(manifestSeed)
+  manifest = store.get({ keyPair: manifestKP })
+  await manifest.ready()
+  if (manifest.length === 0) {
+    await manifest.append(JSON.stringify({
+      coreKey: b4a.toString(blobs.core.key, 'hex'),
+      beeKey: b4a.toString(bee.core.key, 'hex')
+    }))
+  }
+
   base = new Autobase(store, null, {
     apply: applyOp,
     open: (s) => s.get({ name: 'room-state' })
@@ -56,27 +70,39 @@ export async function joinRoom({ topic }) {
   initTransport({
     keyPair,
     topic: roomTopic,
-    onConn: (conn) => {
+    onConn: async (conn) => {
       store.replicate(conn)
-      // announce our cores to the new peer
-      _announceCores().catch(() => {})
+      // conn.remotePublicKey is the peer's noise public key — derive their manifest key
+      const peerPubKey = conn.remotePublicKey
+      if (!peerPubKey) return
+      const peerSeed = hyperCoreCrypto.hash([peerPubKey, roomTopic])
+      const peerManifestKey = hyperCoreCrypto.keyPair(peerSeed).publicKey
+      setTimeout(() => _openPeerByManifestKey(peerManifestKey).catch(() => {}), 1500)
     }
   })
 
   await start()
 }
 
-async function _announceCores() {
-  const coreKey = b4a.toString(blobs.core.key, 'hex')
-  const beeKey = b4a.toString(bee.core.key, 'hex')
-  base?.append(JSON.stringify({ type: 'peer-cores', coreKey, beeKey })).catch(() => {})
+async function _openPeerByManifestKey(manifestKey) {
+  const remoteManifest = store.get({ key: manifestKey })
+  await remoteManifest.ready()
+  await remoteManifest.update({ wait: true })
+  if (remoteManifest.length === 0) {
+    console.error('[roomApi] remote manifest empty, retrying...')
+    await new Promise(r => setTimeout(r, 2000))
+    await remoteManifest.update({ wait: true })
+  }
+  if (remoteManifest.length === 0) return
+  const block = await remoteManifest.get(0)
+  const { coreKey, beeKey } = JSON.parse(b4a.toString(block))
+  await _openRemotePeer({ coreKey, beeKey })
 }
 
 async function applyOp(batch) {
   for (const node of batch) {
     try {
       const op = JSON.parse(b4a.toString(node.value))
-      if (op.type === 'peer-cores') await _openRemotePeer(op)
       if (op.type === 'ntp-reply') handleNtpReply(op)
       if (_onUpdate) _onUpdate(op)
     } catch {}
@@ -192,6 +218,8 @@ export async function destroy() {
   await base?.close()
   await bee?.close()
   await blobs?.core?.close()
+  await manifest?.close()
   await store?.close()
-  store = null; base = null; blobs = null; bee = null
+  store = null; base = null; blobs = null; bee = null; manifest = null
+  remotePeers.clear()
 }
