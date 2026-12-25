@@ -349,6 +349,7 @@ async function onRemotePlay(audioKey, delayMs, position) {
     $('now-playing').textContent = audioKey
     $('player-status').textContent = 'Synced playback'
     updatePlayPauseBtn()
+    updateLibraryIcons()
   } catch (e) {
     console.error('[play] failed:', e.message)
   }
@@ -360,6 +361,7 @@ function onRemotePause(delayMs) {
   $('now-playing').textContent = currentAudioKey || 'Nothing playing'
   $('player-status').textContent = 'Paused'
   updatePlayPauseBtn()
+  updateLibraryIcons()
 }
 
 $('playpause-btn').onclick = async () => {

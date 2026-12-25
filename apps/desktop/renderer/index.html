@@ -54,9 +54,10 @@
 
     /* playing bars animation */
     .playing-bars { display:flex;align-items:flex-end;gap:1.5px;width:16px;height:16px }
-    .playing-bars span { display:block;width:3px;background:#6366f1;border-radius:1px;animation:bar .8s ease-in-out infinite alternate }
-    .playing-bars span:nth-child(2) { animation-delay:.2s }
-    .playing-bars span:nth-child(3) { animation-delay:.4s }
+    .playing-bars span { display:block;width:3px;background:#6366f1;border-radius:1px;animation:bar 1s ease-in-out infinite alternate }
+    .playing-bars span:nth-child(1) { animation-delay:0s;height:5px }
+    .playing-bars span:nth-child(2) { animation-delay:.33s;height:10px }
+    .playing-bars span:nth-child(3) { animation-delay:.66s;height:7px }
     @keyframes bar { from{height:3px} to{height:14px} }
 
     /* paused bars (static short) */
