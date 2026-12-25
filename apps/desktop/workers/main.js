@@ -117,11 +117,6 @@ on('broadcastSync', ({ audioKey, position }) => {
   return { done: true }
 })
 
-on('handleSync', ({ audioKey, position, serverTime, currentPosition }) => {
-  const seek = roomApi.handleSync({ audioKey, position, serverTime, currentPosition })
-  return { seek }
-})
-
 on('schedulePlay', async ({ audioKey, delayMs, position }) => {
   await roomApi.schedulePlay({ audioKey, serverTimeToExecute: Date.now() + delayMs, position })
   return { done: true }

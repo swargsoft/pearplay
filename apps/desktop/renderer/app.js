@@ -99,6 +99,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs, msg.position)
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
     if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
+    if (msg.event === 'sync') onRemoteSync(msg.audioKey, msg.position, msg.serverTime)
     return
   }
   const p = pending.get(msg.id)
@@ -281,6 +282,31 @@ $('playpause-btn').onclick = async () => {
   await send('schedulePlay', { audioKey, delayMs: playDelayMs, position })
 }
 
+// ─── Sync heartbeat (host only) ──────────────────────────────────────────────
+
+setInterval(() => {
+  if (!isHost || !sourceNode || !currentAudioKey) return
+  send('broadcastSync', { audioKey: currentAudioKey, position: getCurrentPosition() }).catch(() => {})
+}, 2000)
+
+// ─── Remote sync (joiner only) ────────────────────────────────────────────────
+// Use playback rate nudge — never seek (seeking causes 5000ms RTT spikes)
+
+function onRemoteSync(audioKey, hostPosition, serverTime) {
+  if (isHost || !sourceNode || audioKey !== currentAudioKey) return
+  const { offset } = { offset: ntpOffset }  // use latest polled offset
+  const elapsed = (Date.now() + offset - serverTime) / 1000  // seconds since host stamped
+  const expectedPosition = hostPosition + elapsed
+  const drift = getCurrentPosition() - expectedPosition  // positive = we're ahead
+  // nudge rate: ±4% for up to 500ms drift, clamp beyond
+  const nudge = Math.max(-0.04, Math.min(0.04, -drift * 0.1))
+  if (Math.abs(drift) < 0.020) {
+    sourceNode.playbackRate.value = 1.0  // within 20ms — no nudge needed
+  } else {
+    sourceNode.playbackRate.value = 1.0 + nudge
+  }
+}
+
 // ─── Progress bar ─────────────────────────────────────────────────────────────
 
 setInterval(() => {
@@ -288,15 +314,9 @@ setInterval(() => {
   const buf = bufferMap.get(libraryMap.get(currentAudioKey))
   if (!buf) return
   const pos = getCurrentPosition()
-  $('progress-bar').style.width = (pos / buf.duration * 100) + '%'
+  const pct = Math.min(1, Math.max(0, pos / buf.duration)) * 100
+  $('progress-bar').style.width = pct + '%'
 }, 250)
-
-// ─── Sync heartbeat ───────────────────────────────────────────────────────────
-
-setInterval(() => {
-  if (!isHost || !sourceNode || !currentAudioKey) return
-  send('broadcastSync', { audioKey: currentAudioKey, position: getCurrentPosition() }).catch(() => {})
-}, 2000)
 
 // ─── Status polling ───────────────────────────────────────────────────────────
 

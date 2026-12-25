@@ -226,6 +226,10 @@ export async function schedulePause({ serverTimeToExecute }) {
 
 export async function appendToQueue({ audioKey, name }) {}
 
+export function broadcastSync({ audioKey, position }) {
+  _broadcast({ type: 'sync', audioKey, position, serverTime: Date.now() })
+}
+
 // ─── NTP (beatsync coded probe pair / Huygens algorithm) ─────────────────────
 //
 // Two probes sent PROBE_GAP_MS apart. The server echoes t1/t2 for each.
@@ -294,7 +298,7 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   for (const s of _measurements) {
     if (s.rtt < minRtt) { minRtt = s.rtt; ntpOffset = s.offset }
   }
-  ntpSynced = _measurements.length >= NTP_MAX
+  ntpSynced = _measurements.length >= 4  // usable after 4 pure pairs; window keeps refining
 
   console.error('[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
 }
