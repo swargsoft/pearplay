@@ -51,8 +51,16 @@ on('joinRoom', async ({ topic }) => {
   roomApi.startNtp()
   roomApi.onRoomUpdate((op) => {
     if (op.type === 'track-added') pipe.write(JSON.stringify({ event: 'track-added', name: op.name }))
-    if (op.type === 'play') pipe.write(JSON.stringify({ event: 'play', audioKey: op.audioKey, serverTimeToExecute: op.serverTimeToExecute }))
-    if (op.type === 'pause') pipe.write(JSON.stringify({ event: 'pause', serverTimeToExecute: op.serverTimeToExecute }))
+    if (op.type === 'play') {
+      const { offset } = roomApi.getNtpState()
+      const delayMs = Math.max(0, op.serverTimeToExecute - (Date.now() + offset))
+      pipe.write(JSON.stringify({ event: 'play', audioKey: op.audioKey, delayMs }))
+    }
+    if (op.type === 'pause') {
+      const { offset } = roomApi.getNtpState()
+      const delayMs = Math.max(0, op.serverTimeToExecute - (Date.now() + offset))
+      pipe.write(JSON.stringify({ event: 'pause', delayMs }))
+    }
   })
   return { done: true }
 })

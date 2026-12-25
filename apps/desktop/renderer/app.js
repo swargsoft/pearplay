@@ -29,8 +29,8 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'worker-ready') onWorkerReady(msg.blobOrigin)
     if (msg.event === 'worker-error') setStatus('Worker error: ' + msg.error)
     if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
-    if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.serverTimeToExecute)
-    if (msg.event === 'pause') onRemotePause(msg.serverTimeToExecute)
+    if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs)
+    if (msg.event === 'pause') onRemotePause(msg.delayMs)
     return
   }
   const p = pending.get(msg.id)
@@ -145,25 +145,21 @@ window.playNow = (name, encodedUrl) => {
   $('now-playing').textContent = '▶ ' + name
 }
 
-function onRemotePlay(audioKey, serverTimeToExecute) {
+function onRemotePlay(audioKey, delayMs) {
   const url = libraryMap.get(audioKey)
   if (!url) return
   audioEl.src = url
-  const delay = serverTimeToExecute - (Date.now() + ntpOffset)
-  const wait = Math.max(0, delay)
-  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + audioKey }, wait)
+  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + audioKey }, delayMs)
 }
 
-function onRemotePause(serverTimeToExecute) {
-  const delay = serverTimeToExecute - (Date.now() + ntpOffset)
-  const wait = Math.max(0, delay)
-  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, wait)
+function onRemotePause(delayMs) {
+  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, delayMs)
 }
 
 $('play-btn').onclick = async () => {
   if (!queue.length) return
   const { audioKey, name, url } = queue[0]
-  const serverTimeToExecute = Date.now() + ntpOffset + 2000
+  const serverTimeToExecute = Date.now() + 2000
 
   // play locally
   audioEl.src = url
@@ -174,7 +170,7 @@ $('play-btn').onclick = async () => {
 }
 
 $('pause-btn').onclick = async () => {
-  const serverTimeToExecute = Date.now() + ntpOffset + 300
+  const serverTimeToExecute = Date.now() + 300
   setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, 300)
   await send('schedulePause', { serverTimeToExecute })
 }
