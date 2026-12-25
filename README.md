@@ -24,7 +24,7 @@ npm install
 
 > **macOS only — after every `npm install`**, remove the Electron quarantine flag or it will refuse to launch:
 > ```bash
-> xattr -cr apps/desktop/node_modules/electron/dist/Electron.app
+> xattr -cr node_modules/electron/dist/Electron.app
 > ```
 
 ---
