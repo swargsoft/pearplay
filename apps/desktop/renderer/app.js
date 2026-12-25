@@ -170,12 +170,12 @@ window.playNow = (name, encodedUrl) => {
 function onRemotePlay(audioKey, delayMs) {
   const url = libraryMap.get(audioKey)
   if (!url) return
-  // only reset src if track changed
   if (currentAudioKey !== audioKey) {
     currentAudioKey = audioKey
     audioEl.src = url
   }
   setTimeout(() => {
+    audioEl.playbackRate = 1.0
     audioEl.play()
     $('now-playing').textContent = '▶ ' + audioKey
     updatePlayPauseBtn()
@@ -207,7 +207,7 @@ $('playpause-btn').onclick = async () => {
     currentAudioKey = audioKey
     audioEl.src = url
   }
-  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
+  setTimeout(() => { audioEl.playbackRate = 1.0; audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
   await send('schedulePlay', { audioKey, delayMs: 2000 })
 }
 
@@ -229,12 +229,12 @@ setInterval(() => {
 }, 2000)
 
 async function onRemoteSync({ audioKey, position, serverTime }) {
-  if (isHost) return  // host never seeks to its own broadcast
+  if (isHost) return
   if (audioEl.paused || currentAudioKey !== audioKey) return
-  const { seek } = await send('handleSync', {
+  const { rate } = await send('handleSync', {
     audioKey, position, serverTime, currentPosition: audioEl.currentTime
   })
-  if (seek != null) audioEl.currentTime = seek
+  if (rate != null) audioEl.playbackRate = rate
 }
 
 // ─── Status polling ───────────────────────────────────────────────────────────

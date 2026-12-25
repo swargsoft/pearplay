@@ -231,16 +231,22 @@ export function broadcastSync({ audioKey, position }) {
 }
 
 // joiner calls this when it receives a sync message
-// returns seek target in seconds, or null if within threshold
+// returns { rate } to adjust playback speed, or null if in sync
 export function handleSync({ audioKey, position, serverTime, currentPosition }) {
   const transitSec = Math.max(0, (Date.now() + ntpOffset - serverTime)) / 1000
   const hostPosition = position + transitSec
-  const drift = hostPosition - currentPosition
-  if (Math.abs(drift) > SYNC_THRESHOLD_S) {
-    console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms — seeking to', hostPosition.toFixed(3) + 's')
-    return hostPosition
-  }
-  return null
+  const drift = hostPosition - currentPosition  // positive = joiner behind, negative = joiner ahead
+
+  console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms')
+
+  // dead zone — within 20ms, don't touch playback rate
+  if (Math.abs(drift) < 0.020) return { rate: 1.0 }
+
+  // nudge rate: behind → speed up, ahead → slow down
+  // cap at ±4% to keep audio quality acceptable
+  const nudge = Math.max(-0.04, Math.min(0.04, drift * 2))
+  console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms rate:', (1.0 + nudge).toFixed(3))
+  return { rate: 1.0 + nudge }
 }
 
 // ─── NTP (beatsync coded probe pair / Huygens algorithm) ─────────────────────
