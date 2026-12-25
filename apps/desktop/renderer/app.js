@@ -27,6 +27,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
   if (!msg.id) {
     if (msg.event === 'worker-ready') onWorkerReady(msg.blobOrigin)
     if (msg.event === 'worker-error') setStatus('Worker error: ' + msg.error)
+    if (msg.event === 'track-added') { setStatus('New track: ' + msg.name); refreshLibrary() }
     return
   }
   const p = pending.get(msg.id)

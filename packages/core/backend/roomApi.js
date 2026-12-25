@@ -14,6 +14,9 @@ let keyPair = null
 let roomTopic = null
 let _onUpdate = null
 
+// remote peers: key hex -> { bee, blobs core }
+const remotePeers = new Map()
+
 // NTP
 const NTP_MIN = 10
 const NTP_ALPHA = 0.2
@@ -53,20 +56,46 @@ export async function joinRoom({ topic }) {
   initTransport({
     keyPair,
     topic: roomTopic,
-    onConn: (conn) => store.replicate(conn)
+    onConn: (conn) => {
+      store.replicate(conn)
+      // announce our cores to the new peer
+      _announceCores().catch(() => {})
+    }
   })
 
   await start()
+}
+
+async function _announceCores() {
+  const coreKey = b4a.toString(blobs.core.key, 'hex')
+  const beeKey = b4a.toString(bee.core.key, 'hex')
+  base?.append(JSON.stringify({ type: 'peer-cores', coreKey, beeKey })).catch(() => {})
 }
 
 async function applyOp(batch) {
   for (const node of batch) {
     try {
       const op = JSON.parse(b4a.toString(node.value))
+      if (op.type === 'peer-cores') await _openRemotePeer(op)
       if (op.type === 'ntp-reply') handleNtpReply(op)
       if (_onUpdate) _onUpdate(op)
     } catch {}
   }
+}
+
+async function _openRemotePeer({ coreKey, beeKey }) {
+  if (remotePeers.has(beeKey)) return  // already tracking
+  const localBeeKey = b4a.toString(bee.core.key, 'hex')
+  if (beeKey === localBeeKey) return    // that's us
+
+  const remoteBlob = store.get({ key: Buffer.from(coreKey, 'hex') })
+  const remoteBeeCore = store.get({ key: Buffer.from(beeKey, 'hex') })
+  await Promise.all([remoteBlob.ready(), remoteBeeCore.ready()])
+
+  const remoteBee = new Hyperbee(remoteBeeCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
+  await remoteBee.ready()
+  remotePeers.set(beeKey, { bee: remoteBee, blobCore: remoteBlob })
+  console.error('[roomApi] opened remote peer bee:', beeKey.slice(0, 8))
 }
 
 // ─── Audio ───────────────────────────────────────────────────────────────────
@@ -88,10 +117,23 @@ export async function getAudioMeta({ name }) {
 }
 
 export async function listAudioFiles() {
+  const seen = new Set()
   const entries = []
-  for await (const node of bee.createReadStream({ gte: '/audio/', lt: '/audio/~' })) {
-    entries.push(node.value)
+
+  const readBee = async (b) => {
+    for await (const node of b.createReadStream({ gte: '/audio/', lt: '/audio/~' })) {
+      if (!seen.has(node.value.name)) {
+        seen.add(node.value.name)
+        entries.push(node.value)
+      }
+    }
   }
+
+  await readBee(bee)
+  for (const { bee: remoteBee } of remotePeers.values()) {
+    await readBee(remoteBee).catch(() => {})
+  }
+
   return entries
 }
 
