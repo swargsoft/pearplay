@@ -8,6 +8,7 @@ let ntpSynced = false
 let currentTopic = null
 let queue = []
 let blobOrigin = null
+let currentAudioKey = null
 let audioEl = document.getElementById('audio-el')
 const libraryMap = new Map()  // name -> url
 
@@ -31,6 +32,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
     if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs)
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
+    if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
     return
   }
   const p = pending.get(msg.id)
@@ -110,7 +112,7 @@ $('upload-btn').onclick = async () => {
 
   await send('appendToQueue', { audioKey: name, name })
   queue.push({ audioKey: name, name, url })
-  $('play-btn').disabled = !ntpSynced || !queue.length
+  updatePlayPauseBtn()
 }
 
 async function refreshLibrary() {
@@ -132,53 +134,89 @@ window.addToQueue = async (name, encodedUrl) => {
   const url = decodeURIComponent(encodedUrl)
   await send('appendToQueue', { audioKey: name, name })
   queue.push({ audioKey: name, name, url })
-  $('play-btn').disabled = !ntpSynced || !queue.length
+  updatePlayPauseBtn()
   setStatus(`Queued: ${name}`)
 }
 
 // ─── Playback ─────────────────────────────────────────────────────────────────
 
+function updatePlayPauseBtn() {
+  const btn = $('playpause-btn')
+  if (!ntpSynced) {
+    btn.disabled = true
+    btn.textContent = '⏳ Syncing…'
+    return
+  }
+  if (!queue.length) {
+    btn.disabled = true
+    btn.textContent = '▶ Play'
+    return
+  }
+  btn.disabled = false
+  btn.textContent = audioEl.paused ? '▶ Play' : '⏸ Pause'
+}
+
 window.playNow = (name, encodedUrl) => {
   const url = decodeURIComponent(encodedUrl)
+  currentAudioKey = name
   audioEl.src = url
   audioEl.play()
   $('now-playing').textContent = '▶ ' + name
+  updatePlayPauseBtn()
 }
 
 function onRemotePlay(audioKey, delayMs) {
   const url = libraryMap.get(audioKey)
   if (!url) return
-  audioEl.src = url
-  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + audioKey }, delayMs)
+  // only reset src if track changed
+  if (currentAudioKey !== audioKey) {
+    currentAudioKey = audioKey
+    audioEl.src = url
+  }
+  setTimeout(() => {
+    audioEl.play()
+    $('now-playing').textContent = '▶ ' + audioKey
+    updatePlayPauseBtn()
+  }, delayMs)
 }
 
 function onRemotePause(delayMs) {
-  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, delayMs)
+  setTimeout(() => {
+    audioEl.pause()
+    $('now-playing').textContent = '⏸ ' + (currentAudioKey || 'Paused')
+    updatePlayPauseBtn()
+  }, delayMs)
 }
 
-$('play-btn').onclick = async () => {
+$('playpause-btn').onclick = async () => {
   if (!queue.length) return
   const { audioKey, name, url } = queue[0]
+
+  if (!audioEl.paused) {
+    // pause
+    const serverTimeToExecute = Date.now() + 300
+    setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ ' + name; updatePlayPauseBtn() }, 300)
+    await send('schedulePause', { serverTimeToExecute })
+    return
+  }
+
+  // play — only reset src if track changed
+  if (currentAudioKey !== audioKey) {
+    currentAudioKey = audioKey
+    audioEl.src = url
+  }
   const serverTimeToExecute = Date.now() + 2000
-
-  // play locally
-  audioEl.src = url
-  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name }, 2000)
-
-  // broadcast to peers
+  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
   await send('schedulePlay', { audioKey, serverTimeToExecute })
-}
-
-$('pause-btn').onclick = async () => {
-  const serverTimeToExecute = Date.now() + 300
-  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, 300)
-  await send('schedulePause', { serverTimeToExecute })
 }
 
 audioEl.ontimeupdate = () => {
   if (!audioEl.duration) return
   $('progress-bar').style.width = (audioEl.currentTime / audioEl.duration * 100) + '%'
 }
+audioEl.onplay = () => updatePlayPauseBtn()
+audioEl.onpause = () => updatePlayPauseBtn()
+audioEl.onended = () => { $('now-playing').textContent = 'Nothing playing'; updatePlayPauseBtn() }
 
 // ─── Status polling ───────────────────────────────────────────────────────────
 
@@ -201,9 +239,9 @@ async function pollStatus() {
       ntpSynced = ntp.synced
       $('ntp-status').textContent = ntp.synced
         ? `✓ ${ntp.offset.toFixed(1)}ms`
-        : `syncing ${ntp.samples}/10`
+        : `syncing ${ntp.samples}/16`
 
-      $('play-btn').disabled = !queue.length
+      updatePlayPauseBtn()
     } catch {}
   }, 2000)
 }
