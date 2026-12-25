@@ -43,11 +43,24 @@ function getCurrentPosition() {
   return playbackOffset + (audioCtx.currentTime - playbackStartCtxTime)
 }
 
-async function loadBuffer(url) {
+async function loadBuffer(url, onProgress) {
   if (bufferMap.has(url)) return bufferMap.get(url)
   const res = await fetch(url)
-  const ab = await res.arrayBuffer()
-  const buf = await audioCtx.decodeAudioData(ab)
+  const total = parseInt(res.headers.get('content-length') || '0')
+  let received = 0
+  const reader = res.body.getReader()
+  const chunks = []
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    received += value.byteLength
+    if (onProgress && total) onProgress(received, total)
+  }
+  const ab = new Uint8Array(received)
+  let offset = 0
+  for (const chunk of chunks) { ab.set(chunk, offset); offset += chunk.byteLength }
+  const buf = await audioCtx.decodeAudioData(ab.buffer)
   bufferMap.set(url, buf)
   return buf
 }
@@ -188,35 +201,47 @@ $('upload-btn').onclick = async () => {
   updatePlayPauseBtn()
 }
 
+let _buffersReady = false
+let _loadingInProgress = false  // guard against double-pause from multiple track-added events
+
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
-  const preloads = []
-  files.forEach(f => {
-    libraryMap.set(f.name, f.url)
-    preloads.push(loadBuffer(f.url).catch(() => {}))
-  })
-  // joiner: pause NTP during blob fetch, resume after, then check ready
-  if (!isHost && preloads.length > 0) {
-    send('pauseNtp').catch(() => {})
-    Promise.all(preloads).then(() => {
-      send('resumeNtp').catch(() => {})
-      _buffersReady = true
-      _checkAndSignalReady()
-    })
-  }
   if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
   list.innerHTML = files.map(f => `
     <div class="track">
       <span class="track-name">🎵 ${f.name}</span>
       <span class="track-size">${(f.size / 1024).toFixed(1)} KB</span>
+      <span class="track-dl" id="dl-${CSS.escape(f.name)}"></span>
       <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')">+ Queue</button>
     </div>
   `).join('')
-}
 
-// Joiner: wait until NTP is synced AND buffer is loaded, then fire peer-ready once
-let _buffersReady = false
+  // only start loading if not already in progress (track-added fires multiple times)
+  if (!isHost && !_loadingInProgress) {
+    const newFiles = files.filter(f => !bufferMap.has(f.url))
+    if (newFiles.length > 0) {
+      _loadingInProgress = true
+      send('pauseNtp').catch(() => {})
+      const preloads = newFiles.map(f => {
+        libraryMap.set(f.name, f.url)
+        return loadBuffer(f.url, (received, total) => {
+          const pct = Math.round(received / total * 100)
+          const el = document.getElementById('dl-' + CSS.escape(f.name))
+          if (el) el.textContent = pct < 100 ? `⏬ ${pct}%` : '✓'
+        }).catch(() => {})
+      })
+      Promise.all(preloads).then(() => {
+        _loadingInProgress = false
+        send('resumeNtp').catch(() => {})
+        _buffersReady = true
+        _checkAndSignalReady()
+      })
+    }
+  } else {
+    files.forEach(f => libraryMap.set(f.name, f.url))
+  }
+}
 
 function _checkAndSignalReady() {
   if (_peerReadySent || isHost) return

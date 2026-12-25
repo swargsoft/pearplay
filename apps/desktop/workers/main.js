@@ -75,10 +75,9 @@ on('joinRoom', async ({ topic }) => {
 
 on('addAudioFile', async ({ name, buf }) => {
   console.error(ts(), '[worker] addAudioFile', name, buf?.length, 'bytes')
-  roomApi.pauseNtp()
+  roomApi.pauseNtp()  // stays paused until joiner sends peer-ready (blob fully downloaded)
   const buffer = Buffer.from(buf)
   const { blobId, coreKey } = await roomApi.addAudioFile({ name, buf: buffer })
-  roomApi.resumeNtp()
   console.error(ts(), '[worker] stored in blobs')
   const url = blobServer.getLink(Buffer.from(coreKey, 'hex'), {
     blob: blobId,
@@ -126,6 +125,8 @@ on('broadcastSync', ({ audioKey, position }) => {
 
 on('broadcastPeerReady', () => {
   roomApi.broadcastPeerReady()
+  // joiner confirmed blob downloaded — safe to resume NTP on host
+  roomApi.resumeNtp()
   return { done: true }
 })
 

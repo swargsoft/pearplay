@@ -38,6 +38,7 @@ let ntpOffset  = 0
 let ntpSynced  = false
 let _ntpTimer  = null
 let _ntpPaused = false          // true while blob transfer is in progress
+let _ntpPauseCount = 0          // ref-count so nested pause/resume works correctly
 let _probeCounter = 0
 let _pendingFirst = null        // first probe of a pair waiting for second
 const _measurements = []        // { rtt, offset } — pure pairs only
@@ -254,13 +255,16 @@ export function startNtp() {
 }
 
 export function pauseNtp() {
+  _ntpPauseCount++
+  if (_ntpPaused) return
   _ntpPaused = true
   console.error(ts(), '[ntp] paused (blob transfer in progress)')
 }
 
 export function resumeNtp() {
+  if (_ntpPauseCount > 0) _ntpPauseCount--
+  if (_ntpPauseCount > 0) return  // still nested
   _ntpPaused = false
-  // discard any stale pending first probe — its pair arrived while paused
   _pendingFirst = null
   console.error(ts(), '[ntp] resumed')
 }
