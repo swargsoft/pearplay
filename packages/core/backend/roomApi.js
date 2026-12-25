@@ -26,15 +26,16 @@ const remotePeers = new Map()
 const NTP_MAX          = 16    // measurements window
 const NTP_INITIAL_MS   = 50    // fast burst interval
 const NTP_STEADY_MS    = 2500  // steady state interval
-const PROBE_GAP_MS     = 25    // gap between probe pair (avoids TCP coalescing)
-const PROBE_GAP_TOL_MS = 5     // purity tolerance
+const PROBE_GAP_MS     = 25    // gap between probe pair
+const PROBE_GAP_TOL_MS = 15    // purity tolerance — loosened for BLE (was 5)
 
 let ntpOffset  = 0
 let ntpSynced  = false
 let _ntpTimer  = null
 let _probeCounter = 0
-let _pendingFirst = null        // first probe of a pair waiting for second
-const _measurements = []        // { rtt, offset } — pure pairs only
+let _pendingFirst = null
+const _measurements = []        // sliding window of pure pairs
+let _bestMeasurement = null     // all-time lowest RTT — never evicted
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
@@ -87,6 +88,7 @@ export async function joinRoom({ topic }) {
         },
         messages: [
           {
+            // message[0]: hello / play / pause (data plane)
             encoding: c.raw,
             onmessage (raw, ch) {
               try {
@@ -96,17 +98,26 @@ export async function joinRoom({ topic }) {
                   _openRemotePeer(msg).then(() => {
                     if (_onUpdate) _onUpdate({ type: 'track-added' })
                   }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
-                } else if (msg.type === 'ntp-ping') {
-                  // reply immediately — t1 and t2 are the same (no processing gap)
-                  const now = Date.now()
-                  ch.messages[0].send(b4a.from(JSON.stringify({
-                    type: 'ntp-pong', t0: msg.t0, t1: now, t2: now,
+                } else if (msg.type === 'play' || msg.type === 'pause') {
+                  if (_onUpdate) _onUpdate(msg)
+                }
+              } catch {}
+            }
+          },
+          {
+            // message[1]: NTP only — dedicated channel, never blocked by data traffic
+            encoding: c.raw,
+            onmessage (raw, ch) {
+              try {
+                const msg = JSON.parse(b4a.toString(raw))
+                if (msg.type === 'ntp-ping') {
+                  const t1 = Date.now()
+                  ch.messages[1].send(b4a.from(JSON.stringify({
+                    type: 'ntp-pong', t0: msg.t0, t1, t2: Date.now(),
                     groupId: msg.groupId, idx: msg.idx
                   })))
                 } else if (msg.type === 'ntp-pong') {
                   _handleNtpPong(msg)
-                } else if (msg.type === 'play' || msg.type === 'pause') {
-                  if (_onUpdate) _onUpdate(msg)
                 }
               } catch {}
             }
@@ -124,6 +135,13 @@ function _broadcast(msg) {
   const data = b4a.from(JSON.stringify(msg))
   for (const ch of channels) {
     try { ch.messages[0].send(data) } catch {}
+  }
+}
+
+function _broadcastNtp(msg) {
+  const data = b4a.from(JSON.stringify(msg))
+  for (const ch of channels) {
+    try { ch.messages[1].send(data) } catch {}
   }
 }
 
@@ -228,10 +246,10 @@ function _scheduleNtp() {
 function _sendProbePair() {
   if (channels.size === 0) return
   const groupId = _probeCounter++
-  _broadcast({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 })
+  _broadcastNtp({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 })
   setTimeout(() => {
     if (channels.size === 0) return
-    _broadcast({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 1 })
+    _broadcastNtp({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 1 })
   }, PROBE_GAP_MS)
 }
 
@@ -265,11 +283,17 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   if (_measurements.length >= NTP_MAX) _measurements.shift()
   _measurements.push(best)
 
-  // min-RTT selection across window (queuing only adds delay, never subtracts)
-  let minRtt = Infinity
-  for (const s of _measurements) {
-    if (s.rtt < minRtt) { minRtt = s.rtt; ntpOffset = s.offset }
+  // update all-time best (never evicted — queuing only adds delay, never subtracts)
+  if (!_bestMeasurement || best.rtt < _bestMeasurement.rtt) {
+    _bestMeasurement = best
   }
+
+  // min-RTT selection: best from current window, but never worse than all-time best
+  let winBest = _bestMeasurement
+  for (const s of _measurements) {
+    if (s.rtt < winBest.rtt) winBest = s
+  }
+  ntpOffset = winBest.offset
   ntpSynced = _measurements.length >= NTP_MAX
 
   console.error('[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
@@ -300,5 +324,6 @@ export async function destroy() {
   remotePeers.clear()
   channels.clear()
   _measurements.length = 0
+  _bestMeasurement = null
   _pendingFirst = null
 }
