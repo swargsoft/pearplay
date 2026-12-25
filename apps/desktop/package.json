@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "electron-forge start -- --no-updates",
     "build": "electron-forge package",
-    "install:electron": "node node_modules/electron/install.js"
+    "install:electron": "node node_modules/electron/install.js",
+    "clear": "node -e \"const os=require('os'),path=require('path'),fs=require('fs');fs.rmSync(path.join(os.tmpdir(),'pearplay-dev'),{recursive:true,force:true});console.log('storage cleared')\""
   },
   "dependencies": {
     "@pearplay/core": "*",

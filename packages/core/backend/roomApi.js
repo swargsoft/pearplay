@@ -10,7 +10,6 @@ let store = null
 let base = null
 let blobs = null
 let bee = null
-let manifest = null   // shared append-only core keyed from room topic — announces peer core keys
 let keyPair = null
 let roomTopic = null
 let _onUpdate = null
@@ -45,20 +44,24 @@ export async function ready({ storage }) {
 
 // ─── Room ────────────────────────────────────────────────────────────────────
 
-export async function joinRoom({ topic }) {
+export async function joinRoom({ topic, isCreator }) {
   roomTopic = Buffer.isBuffer(topic) ? topic : Buffer.from(topic, 'hex')
 
-  // Own manifest: one block { coreKey, beeKey }, keyed from own pubkey+topic so
-  // any peer who knows our pubkey can derive and replicate it.
-  const manifestSeed = hyperCoreCrypto.hash([keyPair.publicKey, roomTopic])
-  const manifestKP = hyperCoreCrypto.keyPair(manifestSeed)
-  manifest = store.get({ keyPair: manifestKP })
-  await manifest.ready()
-  if (manifest.length === 0) {
-    await manifest.append(JSON.stringify({
+  // Bootstrap core: keypair derived from room topic.
+  // Creator writes { coreKey, beeKey } into block 0.
+  // Joiner opens the same core by key (read-only), reads block 0 to get creator's keys.
+  const bootstrapKP = hyperCoreCrypto.keyPair(roomTopic)
+  const bootstrapCore = isCreator
+    ? store.get({ keyPair: bootstrapKP })          // writable
+    : store.get({ key: bootstrapKP.publicKey })    // read-only
+  await bootstrapCore.ready()
+
+  if (isCreator && bootstrapCore.length === 0) {
+    await bootstrapCore.append(JSON.stringify({
       coreKey: b4a.toString(blobs.core.key, 'hex'),
       beeKey: b4a.toString(bee.core.key, 'hex')
     }))
+    console.error('[roomApi] wrote bootstrap block as creator')
   }
 
   base = new Autobase(store, null, {
@@ -70,32 +73,28 @@ export async function joinRoom({ topic }) {
   initTransport({
     keyPair,
     topic: roomTopic,
-    onConn: async (conn) => {
+    onConn: (conn) => {
       store.replicate(conn)
-      // conn.remotePublicKey is the peer's noise public key — derive their manifest key
-      const peerPubKey = conn.remotePublicKey
-      if (!peerPubKey) return
-      const peerSeed = hyperCoreCrypto.hash([peerPubKey, roomTopic])
-      const peerManifestKey = hyperCoreCrypto.keyPair(peerSeed).publicKey
-      setTimeout(() => _openPeerByManifestKey(peerManifestKey).catch(() => {}), 1500)
+      if (!isCreator) {
+        setTimeout(() => _readBootstrap(bootstrapCore).catch(e => console.error('[roomApi] bootstrap err:', e.message)), 500)
+      }
     }
   })
 
   await start()
 }
 
-async function _openPeerByManifestKey(manifestKey) {
-  const remoteManifest = store.get({ key: manifestKey })
-  await remoteManifest.ready()
-  await remoteManifest.update({ wait: true })
-  if (remoteManifest.length === 0) {
-    console.error('[roomApi] remote manifest empty, retrying...')
-    await new Promise(r => setTimeout(r, 2000))
-    await remoteManifest.update({ wait: true })
+async function _readBootstrap(bootstrapCore) {
+  console.error('[roomApi] joiner reading bootstrap core...')
+  let block
+  try {
+    block = await bootstrapCore.get(0, { timeout: 15000 })
+  } catch {
+    console.error('[roomApi] bootstrap get(0) timed out')
+    return
   }
-  if (remoteManifest.length === 0) return
-  const block = await remoteManifest.get(0)
   const { coreKey, beeKey } = JSON.parse(b4a.toString(block))
+  console.error('[roomApi] got bootstrap keys, beeKey:', beeKey.slice(0, 8))
   await _openRemotePeer({ coreKey, beeKey })
 }
 
@@ -218,8 +217,7 @@ export async function destroy() {
   await base?.close()
   await bee?.close()
   await blobs?.core?.close()
-  await manifest?.close()
   await store?.close()
-  store = null; base = null; blobs = null; bee = null; manifest = null
+  store = null; base = null; blobs = null; bee = null
   remotePeers.clear()
 }
