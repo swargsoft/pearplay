@@ -194,12 +194,16 @@ async function refreshLibrary() {
   const preloads = []
   files.forEach(f => {
     libraryMap.set(f.name, f.url)
-    // preload buffer eagerly; when done check if we can signal peer-ready
     preloads.push(loadBuffer(f.url).catch(() => {}))
   })
-  // joiner: once all buffers decoded + NTP synced, signal host we're ready
+  // joiner: pause NTP during blob fetch, resume after, then check ready
   if (!isHost && preloads.length > 0) {
-    Promise.all(preloads).then(() => _checkAndSignalReady())
+    send('pauseNtp').catch(() => {})
+    Promise.all(preloads).then(() => {
+      send('resumeNtp').catch(() => {})
+      _buffersReady = true
+      _checkAndSignalReady()
+    })
   }
   if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
   list.innerHTML = files.map(f => `
@@ -211,13 +215,12 @@ async function refreshLibrary() {
   `).join('')
 }
 
-// Joiner: wait until NTP is synced then fire peer-ready once
+// Joiner: wait until NTP is synced AND buffer is loaded, then fire peer-ready once
+let _buffersReady = false
+
 function _checkAndSignalReady() {
   if (_peerReadySent || isHost) return
-  if (!ntpSynced) {
-    setTimeout(_checkAndSignalReady, 500)
-    return
-  }
+  if (!ntpSynced || !_buffersReady) return  // both required
   _peerReadySent = true
   send('broadcastPeerReady').catch(() => {})
   setStatus('Ready — waiting for host to play')
@@ -377,7 +380,7 @@ async function pollStatus() {
         : `syncing ${ntp.samples}/16`
 
       updatePlayPauseBtn()
-      // joiner: re-check ready signal each poll in case NTP just became synced
+      // joiner: re-check in case NTP just synced after buffers were already loaded
       if (!isHost) _checkAndSignalReady()
     } catch {}
   }, 2000)

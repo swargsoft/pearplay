@@ -75,8 +75,10 @@ on('joinRoom', async ({ topic }) => {
 
 on('addAudioFile', async ({ name, buf }) => {
   console.error(ts(), '[worker] addAudioFile', name, buf?.length, 'bytes')
+  roomApi.pauseNtp()
   const buffer = Buffer.from(buf)
   const { blobId, coreKey } = await roomApi.addAudioFile({ name, buf: buffer })
+  roomApi.resumeNtp()
   console.error(ts(), '[worker] stored in blobs')
   const url = blobServer.getLink(Buffer.from(coreKey, 'hex'), {
     blob: blobId,
@@ -126,6 +128,9 @@ on('broadcastPeerReady', () => {
   roomApi.broadcastPeerReady()
   return { done: true }
 })
+
+on('pauseNtp', () => { roomApi.pauseNtp(); return { done: true } })
+on('resumeNtp', () => { roomApi.resumeNtp(); return { done: true } })
 
 on('schedulePlay', async ({ audioKey, delayMs, position }) => {
   await roomApi.schedulePlay({ audioKey, serverTimeToExecute: Date.now() + delayMs, position })

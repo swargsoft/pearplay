@@ -37,6 +37,7 @@ const NTP_RTT_CAP_MS   = 500   // discard any RTT above this — blob/GC congest
 let ntpOffset  = 0
 let ntpSynced  = false
 let _ntpTimer  = null
+let _ntpPaused = false          // true while blob transfer is in progress
 let _probeCounter = 0
 let _pendingFirst = null        // first probe of a pair waiting for second
 const _measurements = []        // { rtt, offset } — pure pairs only
@@ -252,6 +253,18 @@ export function startNtp() {
   _scheduleNtp()
 }
 
+export function pauseNtp() {
+  _ntpPaused = true
+  console.error(ts(), '[ntp] paused (blob transfer in progress)')
+}
+
+export function resumeNtp() {
+  _ntpPaused = false
+  // discard any stale pending first probe — its pair arrived while paused
+  _pendingFirst = null
+  console.error(ts(), '[ntp] resumed')
+}
+
 function _scheduleNtp() {
   const interval = _measurements.length < NTP_MAX ? NTP_INITIAL_MS : NTP_STEADY_MS
   _ntpTimer = setTimeout(() => {
@@ -261,7 +274,7 @@ function _scheduleNtp() {
 }
 
 function _sendProbePair() {
-  if (ntpChannels.size === 0) return
+  if (ntpChannels.size === 0 || _ntpPaused) return
   const groupId = _probeCounter++
   const data0 = b4a.from(JSON.stringify({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 }))
   for (const ch of ntpChannels) { try { ch.messages[0].send(data0) } catch {} }
