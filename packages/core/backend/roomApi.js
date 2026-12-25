@@ -22,13 +22,19 @@ const channels = new Set()
 // remote peers: beeKey hex -> { bee, blobCore }
 const remotePeers = new Map()
 
-// NTP
-const NTP_MIN = 10
-const NTP_ALPHA = 0.2
-let ntpOffset = 0
-let ntpSamples = []
-let ntpSynced = false
-let _ntpTimer = null
+// ─── NTP state ───────────────────────────────────────────────────────────────
+const NTP_MAX          = 16    // measurements window
+const NTP_INITIAL_MS   = 50    // fast burst interval
+const NTP_STEADY_MS    = 2500  // steady state interval
+const PROBE_GAP_MS     = 25    // gap between probe pair (avoids TCP coalescing)
+const PROBE_GAP_TOL_MS = 5     // purity tolerance
+
+let ntpOffset  = 0
+let ntpSynced  = false
+let _ntpTimer  = null
+let _probeCounter = 0
+let _pendingFirst = null        // first probe of a pair waiting for second
+const _measurements = []        // { rtt, offset } — pure pairs only
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
@@ -64,12 +70,10 @@ export async function joinRoom({ topic }) {
       store.replicate(conn)
       conn.on('error', () => {})
 
-      // Open a named protomux channel — completely separate from corestore replication
       const mux = Protomux.from(conn)
       const ch = mux.createChannel({
         protocol: 'pearplay/v1',
         onopen () {
-          // send hello with our core keys
           const hello = JSON.stringify({
             coreKey: b4a.toString(blobs.core.key, 'hex'),
             beeKey: b4a.toString(bee.core.key, 'hex')
@@ -93,9 +97,14 @@ export async function joinRoom({ topic }) {
                     if (_onUpdate) _onUpdate({ type: 'track-added' })
                   }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
                 } else if (msg.type === 'ntp-ping') {
-                  ch.messages[0].send(b4a.from(JSON.stringify({ type: 'ntp-pong', t0: msg.t0, t1: Date.now(), t2: Date.now() })))
+                  // reply immediately — t1 and t2 are the same (no processing gap)
+                  const now = Date.now()
+                  ch.messages[0].send(b4a.from(JSON.stringify({
+                    type: 'ntp-pong', t0: msg.t0, t1: now, t2: now,
+                    groupId: msg.groupId, idx: msg.idx
+                  })))
                 } else if (msg.type === 'ntp-pong') {
-                  handleNtpPong(msg)
+                  _handleNtpPong(msg)
                 } else if (msg.type === 'play' || msg.type === 'pause') {
                   if (_onUpdate) _onUpdate(msg)
                 }
@@ -111,7 +120,7 @@ export async function joinRoom({ topic }) {
   await start()
 }
 
-function _broadcast (msg) {
+function _broadcast(msg) {
   const data = b4a.from(JSON.stringify(msg))
   for (const ch of channels) {
     try { ch.messages[0].send(data) } catch {}
@@ -195,29 +204,79 @@ export async function schedulePause({ serverTimeToExecute }) {
 
 export async function appendToQueue({ audioKey, name }) {}
 
-// ─── NTP ─────────────────────────────────────────────────────────────────────
+// ─── NTP (beatsync coded probe pair / Huygens algorithm) ─────────────────────
+//
+// Two probes sent PROBE_GAP_MS apart. The server echoes t1/t2 for each.
+// We validate that server inter-arrival gap ≈ client inter-departure gap
+// (within PROBE_GAP_TOL_MS). Impure pairs (corrupted by queuing/GC) are
+// discarded. From pure pairs we pick the lower-RTT measurement.
+// Final offset = min-RTT measurement across the window (RFC 5905 §10).
 
 export function startNtp() {
   if (_ntpTimer) return
-  _ntpTimer = setInterval(() => {
-    if (channels.size === 0) return
-    _broadcast({ type: 'ntp-ping', t0: Date.now() })
-  }, 2000)
+  _scheduleNtp()
 }
 
-function handleNtpPong({ t0, t1, t2 }) {
+function _scheduleNtp() {
+  const interval = _measurements.length < NTP_MAX ? NTP_INITIAL_MS : NTP_STEADY_MS
+  _ntpTimer = setTimeout(() => {
+    _sendProbePair()
+    _scheduleNtp()
+  }, interval)
+}
+
+function _sendProbePair() {
+  if (channels.size === 0) return
+  const groupId = _probeCounter++
+  _broadcast({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 })
+  setTimeout(() => {
+    if (channels.size === 0) return
+    _broadcast({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 1 })
+  }, PROBE_GAP_MS)
+}
+
+function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   const t3 = Date.now()
+  const rtt    = (t3 - t0) - (t2 - t1)
   const offset = ((t1 - t0) + (t2 - t3)) / 2
-  ntpSamples.push(offset)
-  if (ntpSamples.length > NTP_MIN) ntpSamples.shift()
-  ntpOffset = ntpSamples.reduce((a, b, i) =>
-    i === 0 ? b : a * (1 - NTP_ALPHA) + b * NTP_ALPHA, 0)
-  ntpSynced = ntpSamples.length >= NTP_MIN
-  console.error('[roomApi] ntp sample', ntpSamples.length + '/' + NTP_MIN, 'offset:', ntpOffset.toFixed(1) + 'ms')
+  const m = { t0, t1, t2, t3, rtt, offset, groupId }
+
+  if (idx === 0) {
+    _pendingFirst = m
+    return
+  }
+
+  // idx === 1: validate purity
+  const first = _pendingFirst
+  _pendingFirst = null
+  if (!first || first.groupId !== groupId) return
+
+  const clientGap = m.t0 - first.t0
+  const serverGap = m.t1 - first.t1
+  const drift = Math.abs(serverGap - clientGap)
+
+  if (drift > PROBE_GAP_TOL_MS) {
+    console.error('[ntp] impure pair drift:', drift.toFixed(1) + 'ms — discarded')
+    return
+  }
+
+  // pure pair — keep lower-RTT measurement
+  const best = first.rtt <= m.rtt ? first : m
+  if (_measurements.length >= NTP_MAX) _measurements.shift()
+  _measurements.push(best)
+
+  // min-RTT selection across window (queuing only adds delay, never subtracts)
+  let minRtt = Infinity
+  for (const s of _measurements) {
+    if (s.rtt < minRtt) { minRtt = s.rtt; ntpOffset = s.offset }
+  }
+  ntpSynced = _measurements.length >= NTP_MAX
+
+  console.error('[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
 }
 
 export function getNtpState() {
-  return { offset: ntpOffset, synced: ntpSynced, samples: ntpSamples.length }
+  return { offset: ntpOffset, synced: ntpSynced, samples: _measurements.length }
 }
 
 // ─── Misc ────────────────────────────────────────────────────────────────────
@@ -231,7 +290,7 @@ export async function suspendRoom() { await suspend() }
 export async function resumeRoom() { await resume({ keyPair, topic: roomTopic }) }
 
 export async function destroy() {
-  if (_ntpTimer) { clearInterval(_ntpTimer); _ntpTimer = null }
+  if (_ntpTimer) { clearTimeout(_ntpTimer); _ntpTimer = null }
   await destroyTransport()
   await base?.close()
   await bee?.close()
@@ -240,4 +299,6 @@ export async function destroy() {
   store = null; base = null; blobs = null; bee = null
   remotePeers.clear()
   channels.clear()
+  _measurements.length = 0
+  _pendingFirst = null
 }
