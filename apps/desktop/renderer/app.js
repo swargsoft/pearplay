@@ -288,9 +288,9 @@ function updateLibraryIcons() {
   })
 }
 
-
+function _checkAndSignalReady() {
   if (_peerReadySent || isHost) return
-  if (!ntpSynced || !_buffersReady) return  // both required
+  if (!ntpSynced || !_buffersReady) return
   _peerReadySent = true
   send('broadcastPeerReady').catch(() => {})
   setStatus('Ready — waiting for host to play')
