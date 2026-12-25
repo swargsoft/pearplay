@@ -64,6 +64,9 @@ on('joinRoom', async ({ topic }) => {
     if (op.type === 'sync') {
       pipe.write(JSON.stringify({ event: 'sync', audioKey: op.audioKey, position: op.position, serverTime: op.serverTime }))
     }
+    if (op.type === 'peer-ready') {
+      pipe.write(JSON.stringify({ event: 'peer-ready', beeKey: op.beeKey }))
+    }
   })
   return { done: true }
 })
@@ -114,6 +117,11 @@ on('appendToQueue', async ({ audioKey, name }) => {
 
 on('broadcastSync', ({ audioKey, position }) => {
   roomApi.broadcastSync({ audioKey, position })
+  return { done: true }
+})
+
+on('broadcastPeerReady', () => {
+  roomApi.broadcastPeerReady()
   return { done: true }
 })
 

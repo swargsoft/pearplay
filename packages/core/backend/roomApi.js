@@ -105,6 +105,8 @@ export async function joinRoom({ topic }) {
                   // ntp-pong on data channel — ignore
                 } else if (msg.type === 'play' || msg.type === 'pause') {
                   if (_onUpdate) _onUpdate(msg)
+                } else if (msg.type === 'peer-ready') {
+                  if (_onUpdate) _onUpdate({ type: 'peer-ready', beeKey: msg.beeKey })
                 }
               } catch {}
             }
@@ -226,6 +228,10 @@ export async function schedulePause({ serverTimeToExecute }) {
 }
 
 export async function appendToQueue({ audioKey, name }) {}
+
+export function broadcastPeerReady() {
+  _broadcast({ type: 'peer-ready', beeKey: b4a.toString(bee.core.key, 'hex') })
+}
 
 export function broadcastSync({ audioKey, position }) {
   _broadcast({ type: 'sync', audioKey, position, serverTime: Date.now() })

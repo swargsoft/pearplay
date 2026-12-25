@@ -5,11 +5,13 @@ const WORKER = '/workers/main.js'
 let msgId = 0
 let ntpOffset = 0
 let ntpSynced = false
+let peerReady = false    // host: has at least one peer signalled ready
 let currentTopic = null
 let queue = []
 let blobOrigin = null
 let currentAudioKey = null
 let isHost = false
+let _peerReadySent = false   // joiner: have we sent peer-ready yet
 
 const libraryMap = new Map()   // name -> url
 const bufferMap = new Map()    // url -> AudioBuffer
@@ -100,6 +102,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
     if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
     if (msg.event === 'sync') onRemoteSync(msg.audioKey, msg.position, msg.serverTime)
+    if (msg.event === 'peer-ready') { peerReady = true; updatePlayPauseBtn() }
     return
   }
   const p = pending.get(msg.id)
@@ -188,11 +191,16 @@ $('upload-btn').onclick = async () => {
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
+  const preloads = []
   files.forEach(f => {
     libraryMap.set(f.name, f.url)
-    // preload buffer eagerly so play commands don't block on fetch
-    loadBuffer(f.url).catch(() => {})
+    // preload buffer eagerly; when done check if we can signal peer-ready
+    preloads.push(loadBuffer(f.url).catch(() => {}))
   })
+  // joiner: once all buffers decoded + NTP synced, signal host we're ready
+  if (!isHost && preloads.length > 0) {
+    Promise.all(preloads).then(() => _checkAndSignalReady())
+  }
   if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
   list.innerHTML = files.map(f => `
     <div class="track">
@@ -201,6 +209,18 @@ async function refreshLibrary() {
       <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')">+ Queue</button>
     </div>
   `).join('')
+}
+
+// Joiner: wait until NTP is synced then fire peer-ready once
+function _checkAndSignalReady() {
+  if (_peerReadySent || isHost) return
+  if (!ntpSynced) {
+    setTimeout(_checkAndSignalReady, 500)
+    return
+  }
+  _peerReadySent = true
+  send('broadcastPeerReady').catch(() => {})
+  setStatus('Ready — waiting for host to play')
 }
 
 window.addToQueue = async (name, encodedUrl) => {
@@ -217,14 +237,20 @@ window.addToQueue = async (name, encodedUrl) => {
 
 function updatePlayPauseBtn() {
   const btn = $('playpause-btn')
-  if (!ntpSynced) {
-    btn.disabled = true
-    btn.textContent = '⏳ Syncing…'
-    return
-  }
   if (!queue.length) {
     btn.disabled = true
     btn.textContent = '▶ Play'
+    return
+  }
+  if (!ntpSynced) {
+    btn.disabled = true
+    btn.textContent = '⏳ Syncing NTP…'
+    return
+  }
+  if (isHost && !peerReady) {
+    // if no peers connected at all, don't block the host
+    btn.disabled = true
+    btn.textContent = '⏳ Waiting for peers…'
     return
   }
   btn.disabled = false
@@ -351,6 +377,8 @@ async function pollStatus() {
         : `syncing ${ntp.samples}/16`
 
       updatePlayPauseBtn()
+      // joiner: re-check ready signal each poll in case NTP just became synced
+      if (!isHost) _checkAndSignalReady()
     } catch {}
   }, 2000)
 }
