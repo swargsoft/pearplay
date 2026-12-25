@@ -226,7 +226,7 @@ async function refreshLibrary() {
   if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; return }
   list.innerHTML = files.map(f => `
     <div class="flex items-center gap-3 py-2.5 border-b border-border last:border-0">
-      <div id="track-icon-${CSS.escape(f.name)}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+      <div id="track-icon-${CSS.escape(f.name)}" data-name="${f.name.replace(/"/g,'&quot;')}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       </div>
       <div class="flex-1 min-w-0">
@@ -275,7 +275,7 @@ async function refreshLibrary() {
 
 function updateLibraryIcons() {
   document.querySelectorAll('[id^="track-icon-"]').forEach(el => {
-    const name = decodeURIComponent(el.id.replace('track-icon-', ''))
+    const name = el.dataset.name
     const isPlaying = name === currentAudioKey && !!sourceNode
     const isCurrent = name === currentAudioKey && !sourceNode && playbackOffset > 0
     if (isPlaying) {
