@@ -187,6 +187,7 @@ async function joinRoom(topic) {
   $('join-card').classList.add('hidden')
   show('room-card', 'upload-card', 'library-card', 'playback-card')
   setStatus('In room')
+  if (window.lucide) lucide.createIcons()
   await refreshLibrary()
 }
 
@@ -225,7 +226,7 @@ async function refreshLibrary() {
   if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; return }
   list.innerHTML = files.map(f => `
     <div class="flex items-center gap-3 py-2.5 border-b border-border last:border-0">
-      <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+      <div id="track-icon-${CSS.escape(f.name)}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       </div>
       <div class="flex-1 min-w-0">
@@ -236,10 +237,7 @@ async function refreshLibrary() {
         </div>
         <div id="dlbar-${CSS.escape(f.name)}" class="hidden dl-track"><div class="dl-fill" style="width:0%"></div></div>
       </div>
-      <button onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')"
-        class="flex-shrink-0 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
-        + Queue
-      </button>
+
     </div>
   `).join('')
 
@@ -275,7 +273,22 @@ async function refreshLibrary() {
   }
 }
 
-function _checkAndSignalReady() {
+function updateLibraryIcons() {
+  document.querySelectorAll('[id^="track-icon-"]').forEach(el => {
+    const name = decodeURIComponent(el.id.replace('track-icon-', ''))
+    const isPlaying = name === currentAudioKey && !!sourceNode
+    const isCurrent = name === currentAudioKey && !sourceNode && playbackOffset > 0
+    if (isPlaying) {
+      el.innerHTML = `<div class="playing-bars"><span></span><span></span><span></span></div>`
+    } else if (isCurrent) {
+      el.innerHTML = `<div class="paused-bars"><span></span><span></span><span></span></div>`
+    } else {
+      el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`
+    }
+  })
+}
+
+
   if (_peerReadySent || isHost) return
   if (!ntpSynced || !_buffersReady) return  // both required
   _peerReadySent = true
@@ -316,6 +329,7 @@ function updatePlayPauseBtn() {
   if (!ntpSynced)             { set(true,  true,  'play',  'Syncing NTP…');             return }
   if (isHost && !peerReady)   { set(true,  true,  'play',  'Waiting for peers…');      return }
   sourceNode ? set(false, false, 'pause', 'Playing') : set(false, false, 'play', 'Paused')
+  updateLibraryIcons()
 }
 
 async function onRemotePlay(audioKey, delayMs, position) {
@@ -382,13 +396,57 @@ $('playpause-btn').onclick = async () => {
   await send('schedulePlay', { audioKey, delayMs: playDelayMs, position })
 }
 
-// prev / next — move through queue
-$('prev-btn').onclick = () => { if (queue.length > 1) { queue.push(queue.shift()); updatePlayPauseBtn() } }
-$('next-btn').onclick = () => { if (queue.length > 1) { queue.unshift(queue.pop()); updatePlayPauseBtn() } }
+// prev / next — cycle through queue and restart playback
+async function switchTrack(direction) {
+  if (queue.length < 2) return
+  const wasPlaying = !!sourceNode
+  if (sourceNode) stopSource(delayMsToAudioTime(0))
+  playbackOffset = 0
+  if (direction === 'next') queue.push(queue.shift())
+  else queue.unshift(queue.pop())
+  updatePlayPauseBtn()
+  updateQueueBtns()
+  if (wasPlaying) {
+    const { audioKey, name, url } = queue[0]
+    currentAudioKey = audioKey
+    const playDelayMs = 500
+    const buffer = await loadBuffer(url)
+    const audioStartTime = delayMsToAudioTime(playDelayMs)
+    startSource(buffer, audioStartTime, 0)
+    $('now-playing').textContent = name
+    $('player-status').textContent = 'Synced playback'
+    updatePlayPauseBtn()
+    await send('schedulePlay', { audioKey, delayMs: playDelayMs, position: 0 })
+  }
+}
+$('prev-btn').onclick = () => switchTrack('prev')
+$('next-btn').onclick = () => switchTrack('next')
 function updateQueueBtns() {
   const has = queue.length > 1
   $('prev-btn').disabled = !has
   $('next-btn').disabled = !has
+}
+
+// shuffle
+$('shuffle-btn').onclick = () => {
+  for (let i = queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [queue[i], queue[j]] = [queue[j], queue[i]]
+  }
+  setStatus('Queue shuffled')
+  updateQueueBtns()
+}
+
+// play all — load all library files into queue
+$('play-all-btn').onclick = async () => {
+  queue = []
+  for (const [name, url] of libraryMap) {
+    await send('appendToQueue', { audioKey: name, name })
+    queue.push({ audioKey: name, name, url })
+  }
+  updatePlayPauseBtn()
+  updateQueueBtns()
+  setStatus('All tracks queued')
 }
 
 // ─── Sync heartbeat (host only) ──────────────────────────────────────────────
@@ -441,10 +499,10 @@ async function pollStatus() {
       $('sw-peers').textContent = ts.hyperswarm?.peers ?? 0
 
       if (ts.ble) {
-        const bleEl = $('ble-badge')
-        const on = ts.ble.state === 'on'
-        bleEl.textContent = ts.ble.state
-        bleEl.className = on ? 'text-xs font-medium text-emerald-400' : 'text-xs font-medium text-amber-400'
+        const dot = $('ble-dot')
+        dot.className = ts.ble.state === 'on'
+          ? 'w-2 h-2 rounded-full bg-emerald-500'
+          : 'w-2 h-2 rounded-full bg-amber-500'
       }
 
       ntpOffset = ntp.offset
