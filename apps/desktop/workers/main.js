@@ -46,8 +46,8 @@ import('@pearplay/core/backend/roomApi.js')
     pipe.write(JSON.stringify({ event: 'worker-error', error: e.message }))
   })
 
-on('joinRoom', async ({ topic, isCreator }) => {
-  await roomApi.joinRoom({ topic, isCreator })
+on('joinRoom', async ({ topic }) => {
+  await roomApi.joinRoom({ topic })
   roomApi.onRoomUpdate((op) => {
     if (op.type === 'track-added') {
       pipe.write(JSON.stringify({ event: 'track-added', name: op.name }))

@@ -60,12 +60,12 @@ $('create-btn').onclick = async () => {
   crypto.getRandomValues(bytes)
   const topic = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
   $('topic-input').value = topic
-  await joinRoom(topic, true)
+  await joinRoom(topic)
 }
 
 $('join-btn').onclick = async () => {
   const topic = $('topic-input').value.trim()
-  if (topic) await joinRoom(topic, false)
+  if (topic) await joinRoom(topic)
 }
 
 $('copy-btn').onclick = () => {
@@ -74,9 +74,9 @@ $('copy-btn').onclick = () => {
   setTimeout(() => { $('copy-btn').textContent = 'Copy' }, 1500)
 }
 
-async function joinRoom(topic, isCreator) {
+async function joinRoom(topic) {
   setStatus('Joining room…')
-  await send('joinRoom', { topic, isCreator })
+  await send('joinRoom', { topic })
   currentTopic = topic
   $('room-topic').textContent = topic
   $('join-card').style.display = 'none'

@@ -10,7 +10,6 @@ let store = null
 let base = null
 let blobs = null
 let bee = null
-let bootstrapCore = null   // kept alive so corestore keeps replicating it
 let keyPair = null
 let roomTopic = null
 let _onUpdate = null
@@ -32,12 +31,10 @@ export async function ready({ storage }) {
   await store.ready()
   keyPair = hyperCoreCrypto.keyPair()
 
-  // Dedicated core for blobs
   const blobCore = store.get({ name: 'audio-blobs' })
   await blobCore.ready()
   blobs = new Hyperblobs(blobCore)
 
-  // Dedicated core for the file index
   const beeCore = store.get({ name: 'audio-index' })
   bee = new Hyperbee(beeCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
   await bee.ready()
@@ -45,25 +42,8 @@ export async function ready({ storage }) {
 
 // ─── Room ────────────────────────────────────────────────────────────────────
 
-export async function joinRoom({ topic, isCreator }) {
+export async function joinRoom({ topic }) {
   roomTopic = Buffer.isBuffer(topic) ? topic : Buffer.from(topic, 'hex')
-
-  // Bootstrap core: keypair derived from room topic.
-  // Creator writes { coreKey, beeKey } into block 0.
-  // Joiner opens the same core by key (read-only), reads block 0 to get creator's keys.
-  const bootstrapKP = hyperCoreCrypto.keyPair(roomTopic)
-  bootstrapCore = isCreator
-    ? store.get({ keyPair: bootstrapKP })
-    : store.get({ key: bootstrapKP.publicKey })
-  await bootstrapCore.ready()
-
-  if (isCreator && bootstrapCore.length === 0) {
-    await bootstrapCore.append(JSON.stringify({
-      coreKey: b4a.toString(blobs.core.key, 'hex'),
-      beeKey: b4a.toString(bee.core.key, 'hex')
-    }))
-    console.error('[roomApi] wrote bootstrap block as creator')
-  }
 
   base = new Autobase(store, null, {
     apply: applyOp,
@@ -76,27 +56,31 @@ export async function joinRoom({ topic, isCreator }) {
     topic: roomTopic,
     onConn: (conn) => {
       store.replicate(conn)
-      if (!isCreator) {
-        _readBootstrap(bootstrapCore).catch(e => console.error('[roomApi] bootstrap err:', e.message))
-      }
+      conn.on('error', () => {})
+
+      // Send our core keys directly on the connection — same pattern as hyperchat DM
+      const hello = b4a.from(JSON.stringify({
+        _pearplay: true,
+        coreKey: b4a.toString(blobs.core.key, 'hex'),
+        beeKey: b4a.toString(bee.core.key, 'hex')
+      }))
+      conn.write(hello)
+      console.error('[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
+
+      // Receive peer's core keys
+      conn.on('data', (data) => {
+        try {
+          const msg = JSON.parse(b4a.toString(data))
+          if (msg._pearplay) {
+            console.error('[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
+            _openRemotePeer(msg).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
+          }
+        } catch {}
+      })
     }
   })
 
   await start()
-}
-
-async function _readBootstrap(bootstrapCore) {
-  console.error('[roomApi] joiner reading bootstrap core...')
-  let block
-  try {
-    block = await bootstrapCore.get(0, { timeout: 15000 })
-  } catch {
-    console.error('[roomApi] bootstrap get(0) timed out')
-    return
-  }
-  const { coreKey, beeKey } = JSON.parse(b4a.toString(block))
-  console.error('[roomApi] got bootstrap keys, beeKey:', beeKey.slice(0, 8))
-  await _openRemotePeer({ coreKey, beeKey })
 }
 
 async function applyOp(batch) {
@@ -110,9 +94,9 @@ async function applyOp(batch) {
 }
 
 async function _openRemotePeer({ coreKey, beeKey }) {
-  if (remotePeers.has(beeKey)) return  // already tracking
+  if (remotePeers.has(beeKey)) return
   const localBeeKey = b4a.toString(bee.core.key, 'hex')
-  if (beeKey === localBeeKey) return    // that's us
+  if (beeKey === localBeeKey) return
 
   const remoteBlob = store.get({ key: Buffer.from(coreKey, 'hex') })
   const remoteBeeCore = store.get({ key: Buffer.from(beeKey, 'hex') })
@@ -131,12 +115,10 @@ export async function addAudioFile({ name, buf }) {
   const coreKey = b4a.toString(blobs.core.key, 'hex')
   const entry = { name, blobId, coreKey, size: buf.length, addedAt: Date.now() }
   await bee.put('/audio/' + name, entry)
-  // fire-and-forget peer notification — don't await, autobase writer may not be ready yet
   base?.append(JSON.stringify({ type: 'track-added', name, coreKey, size: buf.length })).catch(() => {})
   return { name, blobId, coreKey }
 }
 
-// Returns { blobId, coreKey } for a given filename — renderer uses this to build the HTTP URL
 export async function getAudioMeta({ name }) {
   const node = await bee.get('/audio/' + name)
   return node ? node.value : null
@@ -218,8 +200,7 @@ export async function destroy() {
   await base?.close()
   await bee?.close()
   await blobs?.core?.close()
-  await bootstrapCore?.close()
   await store?.close()
-  store = null; base = null; blobs = null; bee = null; bootstrapCore = null
+  store = null; base = null; blobs = null; bee = null
   remotePeers.clear()
 }
