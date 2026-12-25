@@ -16,8 +16,10 @@ let keyPair = null
 let roomTopic = null
 let _onUpdate = null
 
-// open protomux channels for broadcasting play/pause/ntp
+// open protomux channels for broadcasting play/pause
 const channels = new Set()
+// separate ntp-only channels — never share queue with data traffic
+const ntpChannels = new Set()
 
 // remote peers: beeKey hex -> { bee, blobCore }
 const remotePeers = new Map()
@@ -26,16 +28,15 @@ const remotePeers = new Map()
 const NTP_MAX          = 16    // measurements window
 const NTP_INITIAL_MS   = 50    // fast burst interval
 const NTP_STEADY_MS    = 2500  // steady state interval
-const PROBE_GAP_MS     = 25    // gap between probe pair
-const PROBE_GAP_TOL_MS = 15    // purity tolerance — loosened for BLE (was 5)
+const PROBE_GAP_MS     = 25    // gap between probe pair (avoids TCP coalescing)
+const PROBE_GAP_TOL_MS = 15    // purity tolerance (loosened for BLE radio jitter)
 
 let ntpOffset  = 0
 let ntpSynced  = false
 let _ntpTimer  = null
 let _probeCounter = 0
-let _pendingFirst = null
-const _measurements = []        // sliding window of pure pairs
-let _bestMeasurement = null     // all-time lowest RTT — never evicted
+let _pendingFirst = null        // first probe of a pair waiting for second
+const _measurements = []        // { rtt, offset } — pure pairs only
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
@@ -88,7 +89,6 @@ export async function joinRoom({ topic }) {
         },
         messages: [
           {
-            // message[0]: hello / play / pause (data plane)
             encoding: c.raw,
             onmessage (raw, ch) {
               try {
@@ -98,26 +98,12 @@ export async function joinRoom({ topic }) {
                   _openRemotePeer(msg).then(() => {
                     if (_onUpdate) _onUpdate({ type: 'track-added' })
                   }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
-                } else if (msg.type === 'play' || msg.type === 'pause' || msg.type === 'sync') {
-                  if (_onUpdate) _onUpdate(msg)
-                }
-              } catch {}
-            }
-          },
-          {
-            // message[1]: NTP only — dedicated channel, never blocked by data traffic
-            encoding: c.raw,
-            onmessage (raw, ch) {
-              try {
-                const msg = JSON.parse(b4a.toString(raw))
-                if (msg.type === 'ntp-ping') {
-                  const t1 = Date.now()
-                  ch.messages[1].send(b4a.from(JSON.stringify({
-                    type: 'ntp-pong', t0: msg.t0, t1, t2: Date.now(),
-                    groupId: msg.groupId, idx: msg.idx
-                  })))
+                } else if (msg.type === 'ntp-ping') {
+                  // ntp-ping on data channel — ignore, handled on ntp channel
                 } else if (msg.type === 'ntp-pong') {
-                  _handleNtpPong(msg)
+                  // ntp-pong on data channel — ignore
+                } else if (msg.type === 'play' || msg.type === 'pause') {
+                  if (_onUpdate) _onUpdate(msg)
                 }
               } catch {}
             }
@@ -125,6 +111,31 @@ export async function joinRoom({ topic }) {
         ]
       })
       if (ch) ch.open()
+
+      // dedicated NTP channel — completely separate queue from data/replication
+      const ntpCh = mux.createChannel({
+        protocol: 'pearplay/ntp',
+        onopen () { ntpChannels.add(this) },
+        onclose () { ntpChannels.delete(this) },
+        messages: [{
+          encoding: c.raw,
+          onmessage (raw, ntpCh) {
+            try {
+              const msg = JSON.parse(b4a.toString(raw))
+              if (msg.type === 'ntp-ping') {
+                const t1 = Date.now()
+                ntpCh.messages[0].send(b4a.from(JSON.stringify({
+                  type: 'ntp-pong', t0: msg.t0, t1, t2: Date.now(),
+                  groupId: msg.groupId, idx: msg.idx
+                })))
+              } else if (msg.type === 'ntp-pong') {
+                _handleNtpPong(msg)
+              }
+            } catch {}
+          }
+        }]
+      })
+      if (ntpCh) ntpCh.open()
     }
   })
 
@@ -135,13 +146,6 @@ function _broadcast(msg) {
   const data = b4a.from(JSON.stringify(msg))
   for (const ch of channels) {
     try { ch.messages[0].send(data) } catch {}
-  }
-}
-
-function _broadcastNtp(msg) {
-  const data = b4a.from(JSON.stringify(msg))
-  for (const ch of channels) {
-    try { ch.messages[1].send(data) } catch {}
   }
 }
 
@@ -212,8 +216,6 @@ export async function listAudioFiles() {
 
 // ─── Playback scheduling ─────────────────────────────────────────────────────
 
-const SYNC_THRESHOLD_S = 0.10  // seek if drift > 100ms
-
 export async function schedulePlay({ audioKey, serverTimeToExecute }) {
   _broadcast({ type: 'play', audioKey, serverTimeToExecute })
 }
@@ -223,31 +225,6 @@ export async function schedulePause({ serverTimeToExecute }) {
 }
 
 export async function appendToQueue({ audioKey, name }) {}
-
-// host calls this periodically with its current playback position
-export function broadcastSync({ audioKey, position }) {
-  if (channels.size === 0) return
-  _broadcast({ type: 'sync', audioKey, position, serverTime: Date.now() })
-}
-
-// joiner calls this when it receives a sync message
-// returns { rate } to adjust playback speed, or null if in sync
-export function handleSync({ audioKey, position, serverTime, currentPosition }) {
-  const transitSec = Math.max(0, (Date.now() + ntpOffset - serverTime)) / 1000
-  const hostPosition = position + transitSec
-  const drift = hostPosition - currentPosition  // positive = joiner behind, negative = joiner ahead
-
-  console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms')
-
-  // dead zone — within 20ms, don't touch playback rate
-  if (Math.abs(drift) < 0.020) return { rate: 1.0 }
-
-  // nudge rate: behind → speed up, ahead → slow down
-  // cap at ±4% to keep audio quality acceptable
-  const nudge = Math.max(-0.04, Math.min(0.04, drift * 2))
-  console.error('[sync] drift:', (drift * 1000).toFixed(1) + 'ms rate:', (1.0 + nudge).toFixed(3))
-  return { rate: 1.0 + nudge }
-}
 
 // ─── NTP (beatsync coded probe pair / Huygens algorithm) ─────────────────────
 //
@@ -271,12 +248,14 @@ function _scheduleNtp() {
 }
 
 function _sendProbePair() {
-  if (channels.size === 0) return
+  if (ntpChannels.size === 0) return
   const groupId = _probeCounter++
-  _broadcastNtp({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 })
+  const data0 = b4a.from(JSON.stringify({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 0 }))
+  for (const ch of ntpChannels) { try { ch.messages[0].send(data0) } catch {} }
   setTimeout(() => {
-    if (channels.size === 0) return
-    _broadcastNtp({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 1 })
+    if (ntpChannels.size === 0) return
+    const data1 = b4a.from(JSON.stringify({ type: 'ntp-ping', t0: Date.now(), groupId, idx: 1 }))
+    for (const ch of ntpChannels) { try { ch.messages[0].send(data1) } catch {} }
   }, PROBE_GAP_MS)
 }
 
@@ -310,17 +289,11 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   if (_measurements.length >= NTP_MAX) _measurements.shift()
   _measurements.push(best)
 
-  // update all-time best (never evicted — queuing only adds delay, never subtracts)
-  if (!_bestMeasurement || best.rtt < _bestMeasurement.rtt) {
-    _bestMeasurement = best
-  }
-
-  // min-RTT selection: best from current window, but never worse than all-time best
-  let winBest = _bestMeasurement
+  // min-RTT selection across window (queuing only adds delay, never subtracts)
+  let minRtt = Infinity
   for (const s of _measurements) {
-    if (s.rtt < winBest.rtt) winBest = s
+    if (s.rtt < minRtt) { minRtt = s.rtt; ntpOffset = s.offset }
   }
-  ntpOffset = winBest.offset
   ntpSynced = _measurements.length >= NTP_MAX
 
   console.error('[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
@@ -350,7 +323,7 @@ export async function destroy() {
   store = null; base = null; blobs = null; bee = null
   remotePeers.clear()
   channels.clear()
+  ntpChannels.clear()
   _measurements.length = 0
-  _bestMeasurement = null
   _pendingFirst = null
 }
