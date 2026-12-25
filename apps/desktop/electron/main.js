@@ -1,0 +1,87 @@
+const { app, BrowserWindow, ipcMain } = require('electron')
+const os = require('os')
+const path = require('path')
+const PearRuntime = require('pear-runtime')
+const FramedStream = require('framed-stream')
+const { isMac, isLinux } = require('which-runtime')
+const { command, flag } = require('paparam')
+const pkg = require('../package.json')
+
+const { name, productName, version, upgrade } = pkg
+const mainWorker = '/workers/main.js'
+const workers = new Map()
+
+const cmd = command(productName,
+  flag('--storage <dir>', 'custom storage path'),
+  flag('--no-updates', 'disable OTA updates')
+)
+cmd.parse(app.isPackaged ? process.argv.slice(1) : process.argv.slice(2))
+
+const pearStore = cmd.flags.storage
+const updates = cmd.flags.updates
+if (pearStore) app.setPath('userData', pearStore)
+
+ipcMain.on('pkg', (evt) => { evt.returnValue = pkg })
+
+function getDir() {
+  if (pearStore) return pearStore
+  if (app.isPackaged) {
+    return isMac
+      ? path.join(os.homedir(), 'Library', 'Application Support', productName)
+      : path.join(os.homedir(), '.config', productName)
+  }
+  return path.join(os.tmpdir(), 'pearplay-dev')
+}
+
+function sendToAll(channel, data) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, data)
+  }
+}
+
+function getWorker(specifier) {
+  if (workers.has(specifier)) return workers.get(specifier)
+
+  console.error('[electron] spawning worker:', specifier)
+  const worker = PearRuntime.run(require.resolve('..' + specifier), [
+    false,        // no OTA updates in dev
+    version,
+    upgrade,
+    productName + '.app',
+    getDir(),
+    null
+  ])
+
+  const pipe = new FramedStream(worker)
+
+  ipcMain.handle('pear:worker:writeIPC:' + specifier, (_, data) => pipe.write(data))
+  pipe.on('data', (data) => sendToAll('pear:worker:ipc:' + specifier, data))
+  worker.stdout.on('data', (data) => { process.stdout.write(data); sendToAll('pear:worker:stdout:' + specifier, data) })
+  worker.stderr.on('data', (data) => { process.stderr.write(data); sendToAll('pear:worker:stderr:' + specifier, data) })
+  worker.once('exit', (code) => {
+    console.error('[electron] worker exited with code', code)
+    ipcMain.removeHandler('pear:worker:writeIPC:' + specifier)
+    sendToAll('pear:worker:exit:' + specifier, code)
+    workers.delete(specifier)
+  })
+  app.on('before-quit', () => pipe.destroy())
+  workers.set(specifier, pipe)
+  return pipe
+}
+
+ipcMain.handle('pear:startWorker', (_, specifier) => { getWorker(specifier); return true })
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 1100, height: 750,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  await win.loadFile(path.join(__dirname, '../renderer/index.html'))
+})
+
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

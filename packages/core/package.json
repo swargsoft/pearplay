@@ -1,0 +1,33 @@
+{
+  "name": "@pearplay/core",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./backend/main.js": "./backend/main.js",
+    "./backend/api.js": "./backend/api.js",
+    "./backend/roomApi.js": "./backend/roomApi.js",
+    "./backend/transport.js": "./backend/transport.js",
+    "./rpc.js": "./rpc.js"
+  },
+  "scripts": {
+    "test": "bare tests/smoke.js"
+  },
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.12.0",
+    "autobase": "^7.28.2",
+    "b4a": "^1.9.0",
+    "bare-os": "^3.9.3",
+    "bare-path": "^3.1.2",
+    "ble-swarm": "^2.4.0",
+    "corestore": "^7.12.6",
+    "framed-stream": "^1.0.1",
+    "hyperbee": "^2.27.3",
+    "hyperblobs": "^2.13.0",
+    "hypercore-blob-server": "^1.15.1",
+    "hypercore-crypto": "^3.6.1",
+    "hyperswarm": "^4.17.2",
+    "streamx": "^2.28.1"
+  }
+}

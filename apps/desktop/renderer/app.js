@@ -1,0 +1,193 @@
+const bridge = window.bridge
+const dec = new TextDecoder()
+const WORKER = '/workers/main.js'
+
+let msgId = 0
+let ntpOffset = 0
+let ntpSynced = false
+let currentTopic = null
+let queue = []
+let blobOrigin = null
+let audioEl = document.getElementById('audio-el')
+
+// ─── RPC ─────────────────────────────────────────────────────────────────────
+
+const pending = new Map()
+
+function send(cmd, payload = {}) {
+  const id = String(++msgId)
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject })
+    bridge.writeWorkerIPC(WORKER, JSON.stringify({ id, cmd, payload }))
+  })
+}
+
+bridge.onWorkerIPC(WORKER, (data) => {
+  const msg = JSON.parse(dec.decode(data))
+  if (!msg.id) {
+    if (msg.event === 'worker-ready') onWorkerReady(msg.blobOrigin)
+    if (msg.event === 'worker-error') setStatus('Worker error: ' + msg.error)
+    return
+  }
+  const p = pending.get(msg.id)
+  if (!p) return
+  pending.delete(msg.id)
+  msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg.result)
+})
+
+bridge.onWorkerStderr(WORKER, (data) => console.error('[worker]', dec.decode(data)))
+bridge.startWorker(WORKER)
+
+// ─── UI helpers ──────────────────────────────────────────────────────────────
+
+const $ = (id) => document.getElementById(id)
+const setStatus = (t) => { $('status').textContent = t }
+const show = (...ids) => ids.forEach(id => $(id).style.display = 'block')
+
+function onWorkerReady(origin) {
+  blobOrigin = origin
+  setStatus('Ready')
+  $('join-btn').disabled = false
+  $('create-btn').disabled = false
+  pollStatus()
+}
+
+// ─── Room ────────────────────────────────────────────────────────────────────
+
+$('create-btn').onclick = async () => {
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  const topic = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
+  $('topic-input').value = topic
+  await joinRoom(topic)
+}
+
+$('join-btn').onclick = async () => {
+  const topic = $('topic-input').value.trim()
+  if (topic) await joinRoom(topic)
+}
+
+$('copy-btn').onclick = () => {
+  navigator.clipboard.writeText(currentTopic)
+  $('copy-btn').textContent = 'Copied!'
+  setTimeout(() => { $('copy-btn').textContent = 'Copy' }, 1500)
+}
+
+async function joinRoom(topic) {
+  setStatus('Joining room…')
+  await send('joinRoom', { topic })
+  currentTopic = topic
+  $('room-topic').textContent = topic
+  $('join-card').style.display = 'none'
+  show('room-card', 'upload-card', 'library-card', 'playback-card')
+  setStatus('In room')
+  await refreshLibrary()
+}
+
+// ─── Audio upload ─────────────────────────────────────────────────────────────
+
+$('file-input').onchange = () => {
+  $('upload-btn').disabled = !$('file-input').files.length
+}
+
+$('upload-btn').onclick = async () => {
+  const file = $('file-input').files[0]
+  if (!file) return
+  $('upload-status').textContent = 'Storing…'
+  $('upload-btn').disabled = true
+
+  const buf = await file.arrayBuffer()
+  const { name, url } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
+
+  $('upload-status').textContent = `✓ Added: ${name}`
+  $('upload-btn').disabled = false
+  $('file-input').value = ''
+  await refreshLibrary()
+
+  await send('appendToQueue', { audioKey: name, name })
+  queue.push({ audioKey: name, name, url })
+  $('play-btn').disabled = !ntpSynced || !queue.length
+}
+
+async function refreshLibrary() {
+  const { files } = await send('listAudioFiles')
+  const list = $('file-list')
+  if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
+  list.innerHTML = files.map(f => `
+    <div class="track">
+      <span class="track-name">🎵 ${f.name}</span>
+      <span class="track-size">${(f.size / 1024).toFixed(1)} KB</span>
+      <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')">+ Queue</button>
+      <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="playNow('${f.name}','${encodeURIComponent(f.url)}')">▶</button>
+    </div>
+  `).join('')
+}
+
+window.addToQueue = async (name, encodedUrl) => {
+  const url = decodeURIComponent(encodedUrl)
+  await send('appendToQueue', { audioKey: name, name })
+  queue.push({ audioKey: name, name, url })
+  $('play-btn').disabled = !ntpSynced || !queue.length
+  setStatus(`Queued: ${name}`)
+}
+
+// ─── Playback ─────────────────────────────────────────────────────────────────
+
+window.playNow = (name, encodedUrl) => {
+  const url = decodeURIComponent(encodedUrl)
+  audioEl.src = url
+  audioEl.play()
+  $('now-playing').textContent = '▶ ' + name
+}
+
+$('play-btn').onclick = async () => {
+  if (!queue.length) return
+  const { audioKey, name, url } = queue[0]
+  const serverTimeToExecute = Date.now() + ntpOffset + 2000
+
+  audioEl.src = url
+  const delay = serverTimeToExecute - Date.now()
+  setTimeout(() => { audioEl.play(); $('now-playing').textContent = '▶ ' + name }, delay)
+
+  await send('schedulePlay', { audioKey, serverTimeToExecute })
+}
+
+$('pause-btn').onclick = async () => {
+  const serverTimeToExecute = Date.now() + ntpOffset + 300
+  const delay = serverTimeToExecute - Date.now()
+  setTimeout(() => { audioEl.pause(); $('now-playing').textContent = '⏸ Paused' }, delay)
+  await send('schedulePause', { serverTimeToExecute })
+}
+
+audioEl.ontimeupdate = () => {
+  if (!audioEl.duration) return
+  $('progress-bar').style.width = (audioEl.currentTime / audioEl.duration * 100) + '%'
+}
+
+// ─── Status polling ───────────────────────────────────────────────────────────
+
+async function pollStatus() {
+  setInterval(async () => {
+    if (!currentTopic) return
+    try {
+      const [ts, ntp] = await Promise.all([send('getTransportStatus'), send('getNtpState')])
+
+      if (ts.ble) {
+        $('ble-state').textContent = ts.ble.state
+        $('ble-peers').textContent = ts.ble.peers
+        $('ble-badge').innerHTML = ts.ble.state === 'on'
+          ? '<span class="badge green">on</span>'
+          : '<span class="badge yellow">' + ts.ble.state + '</span>'
+      }
+      $('sw-peers').textContent = ts.hyperswarm?.peers ?? 0
+
+      ntpOffset = ntp.offset
+      ntpSynced = ntp.synced
+      $('ntp-status').textContent = ntp.synced
+        ? `✓ ${ntp.offset.toFixed(1)}ms`
+        : `syncing ${ntp.samples}/10`
+
+      $('play-btn').disabled = !queue.length
+    } catch {}
+  }, 2000)
+}

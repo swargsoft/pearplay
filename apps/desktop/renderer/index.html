@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PearPlay</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee;padding:28px;min-height:100vh}
+    h1{font-size:1.8rem;margin-bottom:2px}
+    .sub{color:#666;font-size:.85rem;margin-bottom:24px}
+    .card{background:#181818;border-radius:12px;padding:18px 20px;margin-bottom:14px}
+    .card h3{font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:#555;margin-bottom:12px}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    input[type=text]{background:#222;border:1px solid #333;color:#eee;padding:9px 13px;border-radius:8px;font-size:.88rem;flex:1;min-width:180px}
+    button{background:#3b82f6;color:#fff;border:none;padding:9px 18px;border-radius:8px;cursor:pointer;font-size:.88rem;white-space:nowrap}
+    button:disabled{background:#2a2a2a;color:#555;cursor:not-allowed}
+    button.sec{background:#252525;border:1px solid #333}
+    button.red{background:#7f1d1d}
+    .stat{font-size:.82rem;color:#888}
+    .stat b{color:#ddd}
+    #status{font-size:.78rem;color:#666;margin-top:8px;min-height:16px}
+    .track{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #222}
+    .track:last-child{border-bottom:none}
+    .track-name{flex:1;font-size:.88rem;color:#ccc}
+    .track-size{font-size:.75rem;color:#555}
+    .playing-bar{height:3px;background:#3b82f6;border-radius:2px;margin-top:10px;transition:width .3s}
+    #audio-el{display:none}
+    .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.72rem;margin-left:6px}
+    .badge.green{background:#14532d;color:#4ade80}
+    .badge.blue{background:#1e3a5f;color:#60a5fa}
+    .badge.yellow{background:#422006;color:#fbbf24}
+  </style>
+</head>
+<body>
+  <h1>🍐 PearPlay</h1>
+  <p class="sub">Offline music sync · BLE &amp; WiFi · no servers</p>
+
+  <!-- Status -->
+  <div class="card" id="status-card">
+    <h3>Status</h3>
+    <div id="status">Starting backend…</div>
+  </div>
+
+  <!-- Join / Create -->
+  <div class="card" id="join-card">
+    <h3>Room</h3>
+    <div class="row">
+      <input id="topic-input" type="text" placeholder="Paste room topic or leave empty to create" />
+      <button id="join-btn" disabled>Join</button>
+      <button id="create-btn" class="sec" disabled>Create Room</button>
+    </div>
+  </div>
+
+  <!-- Room info -->
+  <div class="card" id="room-card" style="display:none">
+    <h3>Room</h3>
+    <div class="row" style="margin-bottom:10px">
+      <code id="room-topic" style="font-size:.78rem;color:#555;word-break:break-all"></code>
+      <button id="copy-btn" class="sec" style="padding:5px 10px;font-size:.75rem">Copy</button>
+    </div>
+    <div class="row">
+      <div class="stat">BLE <b id="ble-state">—</b> <span id="ble-badge"></span></div>
+      <div class="stat">BLE peers <b id="ble-peers">0</b></div>
+      <div class="stat">Swarm peers <b id="sw-peers">0</b></div>
+      <div class="stat">NTP <b id="ntp-status">syncing…</b></div>
+    </div>
+  </div>
+
+  <!-- Upload -->
+  <div class="card" id="upload-card" style="display:none">
+    <h3>Add Music</h3>
+    <div class="row">
+      <input type="file" id="file-input" accept="audio/*" style="color:#888;font-size:.85rem;flex:1" />
+      <button id="upload-btn" disabled>Upload</button>
+    </div>
+    <div id="upload-status" style="font-size:.78rem;color:#666;margin-top:8px"></div>
+  </div>
+
+  <!-- Library -->
+  <div class="card" id="library-card" style="display:none">
+    <h3>Library</h3>
+    <div id="file-list"></div>
+  </div>
+
+  <!-- Playback -->
+  <div class="card" id="playback-card" style="display:none">
+    <h3>Playback</h3>
+    <div id="now-playing" style="font-size:.88rem;color:#aaa;margin-bottom:10px">Nothing playing</div>
+    <div class="playing-bar" id="progress-bar" style="width:0%"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="play-btn" disabled>▶ Play</button>
+      <button id="pause-btn" class="sec">⏸ Pause</button>
+    </div>
+  </div>
+
+  <audio id="audio-el"></audio>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
