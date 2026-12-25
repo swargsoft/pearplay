@@ -216,8 +216,8 @@ export async function listAudioFiles() {
 
 // ─── Playback scheduling ─────────────────────────────────────────────────────
 
-export async function schedulePlay({ audioKey, serverTimeToExecute }) {
-  _broadcast({ type: 'play', audioKey, serverTimeToExecute })
+export async function schedulePlay({ audioKey, serverTimeToExecute, position }) {
+  _broadcast({ type: 'play', audioKey, serverTimeToExecute, position })
 }
 
 export async function schedulePause({ serverTimeToExecute }) {

@@ -30,7 +30,7 @@ bridge.onWorkerIPC(WORKER, (data) => {
     if (msg.event === 'worker-ready') onWorkerReady(msg.blobOrigin)
     if (msg.event === 'worker-error') setStatus('Worker error: ' + msg.error)
     if (msg.event === 'track-added') { setStatus('New track: ' + (msg.name || '')); refreshLibrary() }
-    if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs)
+    if (msg.event === 'play') onRemotePlay(msg.audioKey, msg.delayMs, msg.position)
     if (msg.event === 'pause') onRemotePause(msg.delayMs)
     if (msg.event === 'sync') onRemoteSync(msg)
     if (msg.event === 'play' || msg.event === 'pause') updatePlayPauseBtn()
@@ -167,13 +167,15 @@ window.playNow = (name, encodedUrl) => {
   updatePlayPauseBtn()
 }
 
-function onRemotePlay(audioKey, delayMs) {
+function onRemotePlay(audioKey, delayMs, position) {
   const url = libraryMap.get(audioKey)
   if (!url) return
   if (currentAudioKey !== audioKey) {
     currentAudioKey = audioKey
     audioEl.src = url
   }
+  // seek to host's position so resume starts from the same spot
+  if (position != null) audioEl.currentTime = position
   setTimeout(() => {
     audioEl.playbackRate = 1.0
     audioEl.play()
@@ -207,8 +209,9 @@ $('playpause-btn').onclick = async () => {
     currentAudioKey = audioKey
     audioEl.src = url
   }
+  const position = audioEl.currentTime
   setTimeout(() => { audioEl.playbackRate = 1.0; audioEl.play(); $('now-playing').textContent = '▶ ' + name; updatePlayPauseBtn() }, 2000)
-  await send('schedulePlay', { audioKey, delayMs: 2000 })
+  await send('schedulePlay', { audioKey, delayMs: 2000, position })
 }
 
 audioEl.ontimeupdate = () => {

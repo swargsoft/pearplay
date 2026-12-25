@@ -54,7 +54,7 @@ on('joinRoom', async ({ topic }) => {
     if (op.type === 'play') {
       const { offset } = roomApi.getNtpState()
       const delayMs = Math.max(0, op.serverTimeToExecute - (Date.now() + offset))
-      pipe.write(JSON.stringify({ event: 'play', audioKey: op.audioKey, delayMs }))
+      pipe.write(JSON.stringify({ event: 'play', audioKey: op.audioKey, delayMs, position: op.position }))
     }
     if (op.type === 'pause') {
       const { offset } = roomApi.getNtpState()
@@ -122,8 +122,8 @@ on('handleSync', ({ audioKey, position, serverTime, currentPosition }) => {
   return { seek }
 })
 
-on('schedulePlay', async ({ audioKey, delayMs }) => {
-  await roomApi.schedulePlay({ audioKey, serverTimeToExecute: Date.now() + delayMs })
+on('schedulePlay', async ({ audioKey, delayMs, position }) => {
+  await roomApi.schedulePlay({ audioKey, serverTimeToExecute: Date.now() + delayMs, position })
   return { done: true }
 })
 
