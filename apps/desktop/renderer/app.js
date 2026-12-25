@@ -79,7 +79,11 @@ function startSource(buffer, audioStartTime, offsetSeconds) {
   playbackOffset = offsetSeconds
   src.onended = () => {
     if (sourceNode === src) {
+      sourceNode = null
       $('now-playing').textContent = 'Nothing playing'
+      $('player-status').textContent = '—'
+      $('progress-bar').style.width = '0%'
+      $('pos-current').textContent = '0:00'
       updatePlayPauseBtn()
     }
   }
@@ -130,8 +134,14 @@ bridge.startWorker(WORKER)
 // ─── UI helpers ──────────────────────────────────────────────────────────────
 
 const $ = (id) => document.getElementById(id)
-const setStatus = (t) => { $('status').textContent = t }
-const show = (...ids) => ids.forEach(id => $(id).style.display = 'block')
+const setStatus = (t) => { $('status-pill').textContent = t }
+const show = (...ids) => ids.forEach(id => $(id).classList.remove('hidden'))
+
+function fmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) return '0:00'
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
 
 function onWorkerReady(origin) {
   blobOrigin = origin
@@ -161,16 +171,20 @@ $('join-btn').onclick = async () => {
 
 $('copy-btn').onclick = () => {
   navigator.clipboard.writeText(currentTopic)
-  $('copy-btn').textContent = 'Copied!'
-  setTimeout(() => { $('copy-btn').textContent = 'Copy' }, 1500)
+  $('copy-btn').innerHTML = '<i data-lucide="check" class="w-3 h-3 inline"></i> Copied!'
+  if (window.lucide) lucide.createIcons({ nodes: [$('copy-btn')] })
+  setTimeout(() => {
+    $('copy-btn').innerHTML = '<i data-lucide="copy" class="w-3 h-3 inline"></i> Copy'
+    if (window.lucide) lucide.createIcons({ nodes: [$('copy-btn')] })
+  }, 1500)
 }
 
 async function joinRoom(topic) {
-  setStatus('Joining room…')
+  setStatus('Joining…')
   await send('joinRoom', { topic })
   currentTopic = topic
   $('room-topic').textContent = topic
-  $('join-card').style.display = 'none'
+  $('join-card').classList.add('hidden')
   show('room-card', 'upload-card', 'library-card', 'playback-card')
   setStatus('In room')
   await refreshLibrary()
@@ -191,7 +205,7 @@ $('upload-btn').onclick = async () => {
   const buf = await file.arrayBuffer()
   const { name, url } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
 
-  $('upload-status').textContent = `✓ Added: ${name}`
+  $('upload-status').innerHTML = `<span class="text-emerald-400">✓ Added: ${name}</span>`
   $('upload-btn').disabled = false
   $('file-input').value = ''
   await refreshLibrary()
@@ -199,6 +213,7 @@ $('upload-btn').onclick = async () => {
   await send('appendToQueue', { audioKey: name, name })
   queue.push({ audioKey: name, name, url })
   updatePlayPauseBtn()
+  updateQueueBtns()
 }
 
 let _buffersReady = false
@@ -207,13 +222,24 @@ let _loadingInProgress = false  // guard against double-pause from multiple trac
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
-  if (!files.length) { list.innerHTML = '<div style="color:#555;font-size:.85rem">No files yet — upload an MP3</div>'; return }
+  if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; return }
   list.innerHTML = files.map(f => `
-    <div class="track">
-      <span class="track-name">🎵 ${f.name}</span>
-      <span class="track-size">${(f.size / 1024).toFixed(1)} KB</span>
-      <span class="track-dl" id="dl-${CSS.escape(f.name)}"></span>
-      <button class="sec" style="padding:4px 10px;font-size:.75rem" onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')">+ Queue</button>
+    <div class="flex items-center gap-3 py-2.5 border-b border-border last:border-0">
+      <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-medium truncate">${f.name}</div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xs text-subtle">${(f.size/1024).toFixed(0)} KB</span>
+          <span id="dl-${CSS.escape(f.name)}" class="text-xs" style="color:#f59e0b"></span>
+        </div>
+        <div id="dlbar-${CSS.escape(f.name)}" class="hidden dl-track"><div class="dl-fill" style="width:0%"></div></div>
+      </div>
+      <button onclick="addToQueue('${f.name}','${encodeURIComponent(f.url)}')"
+        class="flex-shrink-0 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
+        + Queue
+      </button>
     </div>
   `).join('')
 
@@ -227,8 +253,14 @@ async function refreshLibrary() {
         libraryMap.set(f.name, f.url)
         return loadBuffer(f.url, (received, total) => {
           const pct = Math.round(received / total * 100)
-          const el = document.getElementById('dl-' + CSS.escape(f.name))
-          if (el) el.textContent = pct < 100 ? `⏬ ${pct}%` : '✓'
+          const el  = document.getElementById('dl-' + CSS.escape(f.name))
+          const bar = document.getElementById('dlbar-' + CSS.escape(f.name))
+          if (el) el.textContent = pct < 100 ? `↓ ${pct}%` : ''
+          if (bar) {
+            bar.classList.toggle('hidden', pct >= 100)
+            const fill = bar.querySelector('.dl-fill')
+            if (fill) fill.style.width = pct + '%'
+          }
         }).catch(() => {})
       })
       Promise.all(preloads).then(() => {
@@ -256,33 +288,34 @@ window.addToQueue = async (name, encodedUrl) => {
   await send('appendToQueue', { audioKey: name, name })
   queue.push({ audioKey: name, name, url })
   updatePlayPauseBtn()
+  updateQueueBtns()
   setStatus(`Queued: ${name}`)
-  // preload buffer
   loadBuffer(url).catch(() => {})
 }
 
 // ─── Playback ─────────────────────────────────────────────────────────────────
 
 function updatePlayPauseBtn() {
-  const btn = $('playpause-btn')
-  if (!queue.length) {
-    btn.disabled = true
-    btn.textContent = '▶ Play'
-    return
+  const btn     = $('playpause-btn')
+  const spinner = $('pp-spinner')
+  const icon    = $('pp-icon')
+  const label   = $('pp-label')
+
+  const set = (disabled, spinning, iconName, text) => {
+    btn.disabled = disabled
+    spinner.classList.toggle('hidden', !spinning)
+    icon.classList.toggle('hidden', spinning)
+    if (!spinning && window.lucide) {
+      icon.setAttribute('data-lucide', iconName)
+      lucide.createIcons({ nodes: [icon] })
+    }
+    label.textContent = text
   }
-  if (!ntpSynced) {
-    btn.disabled = true
-    btn.textContent = '⏳ Syncing NTP…'
-    return
-  }
-  if (isHost && !peerReady) {
-    // if no peers connected at all, don't block the host
-    btn.disabled = true
-    btn.textContent = '⏳ Waiting for peers…'
-    return
-  }
-  btn.disabled = false
-  btn.textContent = sourceNode ? '⏸ Pause' : '▶ Play'
+
+  if (!queue.length)          { set(true,  false, 'play',  'Add a track to play');      return }
+  if (!ntpSynced)             { set(true,  true,  'play',  'Syncing NTP…');             return }
+  if (isHost && !peerReady)   { set(true,  true,  'play',  'Waiting for peers…');      return }
+  sourceNode ? set(false, false, 'pause', 'Playing') : set(false, false, 'play', 'Paused')
 }
 
 async function onRemotePlay(audioKey, delayMs, position) {
@@ -299,7 +332,8 @@ async function onRemotePlay(audioKey, delayMs, position) {
     const offsetSeconds = (position != null ? position : 0) + late
     const scheduleAt = Math.max(audioStartTime, now + 0.010)  // at least 10ms ahead
     startSource(buffer, scheduleAt, offsetSeconds)
-    $('now-playing').textContent = '▶ ' + audioKey
+    $('now-playing').textContent = audioKey
+    $('player-status').textContent = 'Synced playback'
     updatePlayPauseBtn()
   } catch (e) {
     console.error('[play] failed:', e.message)
@@ -309,7 +343,8 @@ async function onRemotePlay(audioKey, delayMs, position) {
 function onRemotePause(delayMs) {
   const audioStopTime = delayMsToAudioTime(delayMs)
   stopSource(audioStopTime)
-  $('now-playing').textContent = '⏸ ' + (currentAudioKey || 'Paused')
+  $('now-playing').textContent = currentAudioKey || 'Nothing playing'
+  $('player-status').textContent = 'Paused'
   updatePlayPauseBtn()
 }
 
@@ -323,7 +358,8 @@ $('playpause-btn').onclick = async () => {
     const stopDelayMs = 300
     const audioStopTime = delayMsToAudioTime(stopDelayMs)
     stopSource(audioStopTime)
-    $('now-playing').textContent = '⏸ ' + name
+    $('now-playing').textContent = name
+    $('player-status').textContent = 'Paused'
     updatePlayPauseBtn()
     await send('schedulePause', { delayMs: stopDelayMs })
     return
@@ -337,12 +373,22 @@ $('playpause-btn').onclick = async () => {
     const buffer = await loadBuffer(url)
     const audioStartTime = delayMsToAudioTime(playDelayMs)
     startSource(buffer, audioStartTime, position)
-    $('now-playing').textContent = '▶ ' + name
+    $('now-playing').textContent = name
+    $('player-status').textContent = 'Synced playback'
     updatePlayPauseBtn()
   } catch (e) {
     console.error('[play] failed:', e.message)
   }
   await send('schedulePlay', { audioKey, delayMs: playDelayMs, position })
+}
+
+// prev / next — move through queue
+$('prev-btn').onclick = () => { if (queue.length > 1) { queue.push(queue.shift()); updatePlayPauseBtn() } }
+$('next-btn').onclick = () => { if (queue.length > 1) { queue.unshift(queue.pop()); updatePlayPauseBtn() } }
+function updateQueueBtns() {
+  const has = queue.length > 1
+  $('prev-btn').disabled = !has
+  $('next-btn').disabled = !has
 }
 
 // ─── Sync heartbeat (host only) ──────────────────────────────────────────────
@@ -370,7 +416,7 @@ function onRemoteSync(audioKey, hostPosition, serverTime) {
   }
 }
 
-// ─── Progress bar ─────────────────────────────────────────────────────────────
+// ─── Progress bar + time ──────────────────────────────────────────────────────
 
 setInterval(() => {
   if (!sourceNode) return
@@ -379,6 +425,8 @@ setInterval(() => {
   const pos = getCurrentPosition()
   const pct = Math.min(1, Math.max(0, pos / buf.duration)) * 100
   $('progress-bar').style.width = pct + '%'
+  $('pos-current').textContent = fmtTime(pos)
+  $('pos-total').textContent = fmtTime(buf.duration)
 }, 250)
 
 // ─── Status polling ───────────────────────────────────────────────────────────
@@ -389,20 +437,29 @@ async function pollStatus() {
     try {
       const [ts, ntp] = await Promise.all([send('getTransportStatus'), send('getNtpState')])
 
-      if (ts.ble) {
-        $('ble-state').textContent = ts.ble.state
-        $('ble-peers').textContent = ts.ble.peers
-        $('ble-badge').innerHTML = ts.ble.state === 'on'
-          ? '<span class="badge green">on</span>'
-          : '<span class="badge yellow">' + ts.ble.state + '</span>'
-      }
+      $('ble-peers').textContent = ts.ble?.peers ?? 0
       $('sw-peers').textContent = ts.hyperswarm?.peers ?? 0
+
+      if (ts.ble) {
+        const bleEl = $('ble-badge')
+        const on = ts.ble.state === 'on'
+        bleEl.textContent = ts.ble.state
+        bleEl.className = on ? 'text-xs font-medium text-emerald-400' : 'text-xs font-medium text-amber-400'
+      }
 
       ntpOffset = ntp.offset
       ntpSynced = ntp.synced
-      $('ntp-status').textContent = ntp.synced
-        ? `✓ ${ntp.offset.toFixed(1)}ms`
-        : `syncing ${ntp.samples}/16`
+      const ntpEl = $('ntp-status')
+      const dot   = $('sync-dot')
+      if (ntp.synced) {
+        ntpEl.textContent = `✓ ${ntp.offset.toFixed(1)}ms`
+        ntpEl.className = 'text-[11px] font-semibold text-emerald-400'
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0'
+      } else {
+        ntpEl.textContent = `${ntp.samples}/16`
+        ntpEl.className = 'text-[11px] font-semibold text-amber-400'
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500 flex-shrink-0 animate-pulse'
+      }
 
       updatePlayPauseBtn()
       // joiner: re-check in case NTP just synced after buffers were already loaded
