@@ -1,3 +1,5 @@
+const ts = () => { const d = new Date(); return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}:${d.getSeconds().toString().padStart(2,'0')}.${d.getMilliseconds().toString().padStart(3,'0')}` }
+
 import Corestore from 'corestore'
 import Autobase from 'autobase'
 import Hyperblobs from 'hyperblobs'
@@ -82,7 +84,7 @@ export async function joinRoom({ topic }) {
             beeKey: b4a.toString(bee.core.key, 'hex')
           })
           this.messages[0].send(b4a.from(hello))
-          console.error('[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
+          console.error(ts(), '[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
           channels.add(this)
         },
         onclose () {
@@ -95,10 +97,10 @@ export async function joinRoom({ topic }) {
               try {
                 const msg = JSON.parse(b4a.toString(raw))
                 if (msg.beeKey && msg.coreKey) {
-                  console.error('[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
+                  console.error(ts(), '[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
                   _openRemotePeer(msg).then(() => {
                     if (_onUpdate) _onUpdate({ type: 'track-added' })
-                  }).catch(e => console.error('[roomApi] openRemotePeer err:', e.message))
+                  }).catch(e => console.error(ts(), '[roomApi] openRemotePeer err:', e.message))
                 } else if (msg.type === 'ntp-ping') {
                   // ntp-ping on data channel — ignore, handled on ntp channel
                 } else if (msg.type === 'ntp-pong') {
@@ -173,7 +175,7 @@ async function _openRemotePeer({ coreKey, beeKey }) {
   const remoteBee = new Hyperbee(remoteBeeCore, { keyEncoding: 'utf-8', valueEncoding: 'json' })
   await remoteBee.ready()
   remotePeers.set(beeKey, { bee: remoteBee, blobCore: remoteBlob })
-  console.error('[roomApi] opened remote peer bee:', beeKey.slice(0, 8))
+  console.error(ts(), '[roomApi] opened remote peer bee:', beeKey.slice(0, 8))
 
   remoteBeeCore.on('append', () => {
     if (_onUpdate) _onUpdate({ type: 'track-added' })
@@ -291,7 +293,7 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   const drift = Math.abs(serverGap - clientGap)
 
   if (drift > PROBE_GAP_TOL_MS) {
-    console.error('[ntp] impure pair drift:', drift.toFixed(1) + 'ms — discarded')
+    console.error(ts(), '[ntp] impure pair drift:', drift.toFixed(1) + 'ms — discarded')
     return
   }
 
@@ -301,7 +303,7 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   // sanity cap: blob fetch / GC can block BLE radio, making both probes equally
   // delayed — passes purity check but RTT is thousands of ms. Discard.
   if (best.rtt > NTP_RTT_CAP_MS) {
-    console.error('[ntp] congested pair rtt:', best.rtt.toFixed(1) + 'ms — discarded (>' + NTP_RTT_CAP_MS + 'ms cap)')
+    console.error(ts(), '[ntp] congested pair rtt:', best.rtt.toFixed(1) + 'ms — discarded (>' + NTP_RTT_CAP_MS + 'ms cap)')
     return
   }
 
@@ -315,7 +317,7 @@ function _handleNtpPong({ t0, t1, t2, groupId, idx }) {
   }
   ntpSynced = _measurements.length >= 4  // usable after 4 pure pairs; window keeps refining
 
-  console.error('[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
+  console.error(ts(), '[ntp] pure pair rtt:', best.rtt.toFixed(1) + 'ms offset:', ntpOffset.toFixed(1) + 'ms samples:', _measurements.length + '/' + NTP_MAX)
 }
 
 export function getNtpState() {

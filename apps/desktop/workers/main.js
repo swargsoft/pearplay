@@ -4,6 +4,8 @@ const dir = require('bare-storage')
 const { isBareKit } = require('which-runtime')
 const BlobServer = require('hypercore-blob-server')
 
+const ts = () => { const d = new Date(); return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}:${d.getSeconds().toString().padStart(2,'0')}.${d.getMilliseconds().toString().padStart(3,'0')}` }
+
 const argv = (i) => Bare.argv[i + (isBareKit ? 0 : 2)]
 const storage = path.join(argv(4) || dir.persistent(), 'pearplay')
 
@@ -32,17 +34,17 @@ pipe.on('data', async (data) => {
 import('@pearplay/core/backend/roomApi.js')
   .then(async (mod) => {
     roomApi = mod
-    console.error('[worker] roomApi loaded, calling ready...')
+    console.error(ts(), '[worker] roomApi loaded, calling ready...')
     await roomApi.ready({ storage })
-    console.error('[worker] ready done, starting blob server...')
+    console.error(ts(), '[worker] ready done, starting blob server...')
     blobServer = new BlobServer(roomApi.getStore(), { anyPort: true, host: '127.0.0.1' })
     await blobServer.listen()
     const blobOrigin = `http://${blobServer.host}:${blobServer.port}`
-    console.error('[worker] blob server listening on', blobOrigin)
+    console.error(ts(), '[worker] blob server listening on', blobOrigin)
     pipe.write(JSON.stringify({ event: 'worker-ready', blobOrigin }))
   })
   .catch((e) => {
-    console.error('[worker] boot error:', e.message, e.stack)
+    console.error(ts(), '[worker] boot error:', e.message, e.stack)
     pipe.write(JSON.stringify({ event: 'worker-error', error: e.message }))
   })
 
@@ -72,16 +74,16 @@ on('joinRoom', async ({ topic }) => {
 })
 
 on('addAudioFile', async ({ name, buf }) => {
-  console.error('[worker] addAudioFile', name, buf?.length, 'bytes')
+  console.error(ts(), '[worker] addAudioFile', name, buf?.length, 'bytes')
   const buffer = Buffer.from(buf)
   const { blobId, coreKey } = await roomApi.addAudioFile({ name, buf: buffer })
-  console.error('[worker] stored in blobs')
+  console.error(ts(), '[worker] stored in blobs')
   const url = blobServer.getLink(Buffer.from(coreKey, 'hex'), {
     blob: blobId,
     name,
     type: 'audio/mpeg'
   })
-  console.error('[worker] url:', url)
+  console.error(ts(), '[worker] url:', url)
   return { done: true, name, url }
 })
 
