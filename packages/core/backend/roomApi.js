@@ -10,6 +10,7 @@ let store = null
 let base = null
 let blobs = null
 let bee = null
+let bootstrapCore = null   // kept alive so corestore keeps replicating it
 let keyPair = null
 let roomTopic = null
 let _onUpdate = null
@@ -51,9 +52,9 @@ export async function joinRoom({ topic, isCreator }) {
   // Creator writes { coreKey, beeKey } into block 0.
   // Joiner opens the same core by key (read-only), reads block 0 to get creator's keys.
   const bootstrapKP = hyperCoreCrypto.keyPair(roomTopic)
-  const bootstrapCore = isCreator
-    ? store.get({ keyPair: bootstrapKP })          // writable
-    : store.get({ key: bootstrapKP.publicKey })    // read-only
+  bootstrapCore = isCreator
+    ? store.get({ keyPair: bootstrapKP })
+    : store.get({ key: bootstrapKP.publicKey })
   await bootstrapCore.ready()
 
   if (isCreator && bootstrapCore.length === 0) {
@@ -76,7 +77,7 @@ export async function joinRoom({ topic, isCreator }) {
     onConn: (conn) => {
       store.replicate(conn)
       if (!isCreator) {
-        setTimeout(() => _readBootstrap(bootstrapCore).catch(e => console.error('[roomApi] bootstrap err:', e.message)), 500)
+        _readBootstrap(bootstrapCore).catch(e => console.error('[roomApi] bootstrap err:', e.message))
       }
     }
   })
@@ -217,7 +218,8 @@ export async function destroy() {
   await base?.close()
   await bee?.close()
   await blobs?.core?.close()
+  await bootstrapCore?.close()
   await store?.close()
-  store = null; base = null; blobs = null; bee = null
+  store = null; base = null; blobs = null; bee = null; bootstrapCore = null
   remotePeers.clear()
 }
