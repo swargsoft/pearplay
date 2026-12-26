@@ -65,7 +65,9 @@
     .paused-bars span { display:block;width:3px;background:#6366f1;border-radius:1px }
     .paused-bars span:nth-child(1){height:8px}.paused-bars span:nth-child(2){height:12px}.paused-bars span:nth-child(3){height:5px}
 
-
+    /* network mode toggle */
+    .mode-btn.active { background:#27272a; color:#fafafa; }
+    .mode-btn.auto { background:#27272a; color:#6366f1; }
   </style>
 </head>
 <body class="bg-surface text-zinc-100 min-h-screen">
@@ -113,7 +115,7 @@
           <i data-lucide="copy" class="w-3 h-3"></i><span class="ml-1">Copy</span>
         </button>
       </div>
-      <div class="flex items-center gap-4 text-sm">
+      <div class="flex items-center gap-4 text-sm mb-3">
         <span class="flex items-center gap-1.5 text-zinc-400">
           <span id="ble-dot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
           <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
@@ -122,11 +124,31 @@
         <span class="flex items-center gap-1.5 text-zinc-400">
           <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
           <span id="sw-peers" class="font-semibold text-zinc-300">0</span>
+          <span id="sw-mode" class="text-[10px] text-zinc-600"></span>
         </span>
         <span class="ml-auto flex items-center gap-1.5">
           <span class="text-[10px] text-subtle">NTP</span>
           <span id="ntp-status" class="text-[11px] font-semibold text-amber-400">syncing…</span>
         </span>
+      </div>
+
+      <!-- Network mode toggle -->
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] text-subtle uppercase tracking-widest">Network</span>
+        <div class="ml-auto flex items-center bg-surface rounded-xl p-0.5 gap-0.5">
+          <button data-mode="internet" id="mode-internet"
+            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
+            <i data-lucide="globe" class="w-3 h-3"></i> Internet
+          </button>
+          <button data-mode="lan" id="mode-lan"
+            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
+            <i data-lucide="network" class="w-3 h-3"></i> LAN
+          </button>
+          <button data-mode="ble" id="mode-ble"
+            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
+            <i data-lucide="bluetooth" class="w-3 h-3"></i> BLE
+          </button>
+        </div>
       </div>
     </div>
 

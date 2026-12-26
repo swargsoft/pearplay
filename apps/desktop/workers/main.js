@@ -146,10 +146,8 @@ on('schedulePause', async ({ delayMs }) => {
 on('getNtpState', async () => roomApi.getNtpState())
 on('getTransportStatus', async () => roomApi.getTransportStatus())
 
-on('setNetworkOnline', async ({ online }) => {
-  roomApi.setNetworkOnline(online)
-  return { done: true }
-})
+on('setNetworkMode', ({ mode }) => { roomApi.setNetworkMode(mode); return { done: true } })
+
 
 on('destroy', async () => {
   await blobServer?.close()

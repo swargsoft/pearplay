@@ -348,6 +348,7 @@ export function getBlobsCore() { return blobs?.core ?? null }
 export function onRoomUpdate(cb) { _onUpdate = cb }
 export function getTransportStatus() { return status() }
 export function setNetworkOnline(online) { setOnline(online) }
+export function setNetworkMode(mode) { setMode(mode) }
 export async function suspendRoom() { await suspend() }
 export async function resumeRoom() { await resume({ keyPair, topic: roomTopic }) }
 

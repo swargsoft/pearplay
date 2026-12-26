@@ -306,7 +306,31 @@ window.addToQueue = async (name, encodedUrl) => {
   loadBuffer(url).catch(() => {})
 }
 
-// ─── Playback ─────────────────────────────────────────────────────────────────
+let _networkMode = 'auto'  // 'auto' | 'internet' | 'lan' | 'ble'
+
+function updateModeToggle(activeMode) {
+  // activeMode is what transport reports as currently active
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    const m = btn.dataset.mode
+    btn.classList.remove('active', 'auto')
+    if (_networkMode === 'auto') {
+      // no manual override — highlight the auto-detected one in indigo
+      if (m === activeMode) btn.classList.add('auto')
+    } else {
+      if (m === _networkMode) btn.classList.add('active')
+    }
+  })
+}
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.onclick = () => {
+    _networkMode = btn.dataset.mode
+    send('setNetworkMode', { mode: _networkMode }).catch(() => {})
+    updateModeToggle(_networkMode)
+  }
+})
+
+
 
 function updatePlayPauseBtn() {
   const btn     = $('playpause-btn')
@@ -506,6 +530,17 @@ async function pollStatus() {
           ? 'w-2 h-2 rounded-full bg-emerald-500'
           : 'w-2 h-2 rounded-full bg-amber-500'
       }
+
+      // show hyperswarm mode badge + update toggle
+      const activeMode = ts.hyperswarm?.mode ?? (ts.ble?.state === 'on' ? 'ble' : 'lan')
+      const modeEl = $('sw-mode')
+      if (modeEl && ts.hyperswarm) {
+        modeEl.textContent = ts.hyperswarm.mode === 'internet' ? 'DHT' : 'LAN'
+        modeEl.className = ts.hyperswarm.mode === 'internet'
+          ? 'text-[10px] text-emerald-400'
+          : 'text-[10px] text-amber-400'
+      }
+      updateModeToggle(activeMode)
 
       ntpOffset = ntp.offset
       ntpSynced = ntp.synced
