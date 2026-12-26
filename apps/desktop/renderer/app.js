@@ -158,6 +158,8 @@ document.querySelectorAll('.mode-card').forEach(card => {
     card.classList.add('selected')
     $('check-' + selectedMode).classList.remove('opacity-0')
     if (firstPick) $('room-actions').classList.remove('hidden')
+    const modeLabel = { internet: 'Internet', lan: 'LAN / Hotspot', ble: 'Bluetooth (BLE)' }[selectedMode]
+    $('header-subtitle').textContent = modeLabel
   }
 })
 
@@ -232,7 +234,8 @@ let _loadingInProgress = false
 async function refreshLibrary() {
   const { files } = await send('listAudioFiles')
   const list = $('file-list')
-  if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; return }
+  if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; $('player-bar').classList.add('hidden'); return }
+  $('player-bar').classList.remove('hidden')
   list.innerHTML = files.map(f => `
     <div class="flex items-center gap-3 py-2.5 border-b border-border last:border-0">
       <div id="track-icon-${CSS.escape(f.name)}" data-name="${f.name.replace(/"/g,'&quot;')}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
