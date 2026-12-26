@@ -74,7 +74,8 @@ export async function joinRoom({ topic, mode = 'internet' }) {
     keyPair,
     topic: roomTopic,
     mode,
-    onConn: (conn) => {
+    onConn: (conn, transport) => {
+      console.error(ts(), '[roomApi] onConn fired, transport:', transport)
       store.replicate(conn)
       conn.on('error', () => {})
 

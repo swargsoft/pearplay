@@ -18,9 +18,30 @@ export function initTransport({ keyPair, topic, onConn, mode = 'internet' }) {
   if (mode === 'internet' || mode === 'lan') {
     const bootstrap = mode === 'lan' ? [] : undefined
     sw = new Hyperswarm({ keyPair, bootstrap })
-    sw.join(topic)
-    sw.on('connection', (conn) => _onConn(conn, mode))
-    console.error(ts(), '[transport] mode:', mode, mode === 'lan' ? '(mDNS only)' : '(DHT)')
+    console.error(ts(), '[transport] hyperswarm created, mode:', mode, mode === 'lan' ? '(bootstrap:[] mDNS only)' : '(DHT)')
+
+    sw.on('connection', (conn, info) => {
+      console.error(ts(), '[transport] peer connected via', mode,
+        '| remote:', info?.remotePublicKey?.toString('hex').slice(0, 8),
+        '| total peers:', sw.connections.size)
+      conn.on('error', (e) => console.error(ts(), '[transport] conn error:', e.message))
+      conn.on('close', () => console.error(ts(), '[transport] conn closed, peers now:', sw.connections.size))
+      _onConn(conn, mode)
+    })
+
+    sw.on('error', (e) => console.error(ts(), '[transport] swarm error:', e.message))
+
+    const discovery = sw.join(topic)
+    console.error(ts(), '[transport] joined topic:', topic.toString('hex').slice(0, 16) + '…')
+
+    discovery.flushed().then(() => {
+      console.error(ts(), '[transport] discovery flushed — mDNS announced, peers on LAN should find us now')
+    }).catch(e => console.error(ts(), '[transport] discovery flush error:', e.message))
+
+    sw.flush().then(() => {
+      console.error(ts(), '[transport] swarm flush done — initial peer lookup complete, connections:', sw.connections.size)
+    }).catch(e => console.error(ts(), '[transport] swarm flush error:', e.message))
+
   } else {
     console.error(ts(), '[transport] mode: ble only')
   }
