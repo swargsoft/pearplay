@@ -185,7 +185,7 @@ async function joinRoom(topic) {
   currentTopic = topic
   $('room-topic').textContent = topic
   $('join-card').classList.add('hidden')
-  show('room-card', 'upload-card', 'library-card', 'playback-card')
+  show('room-card', 'upload-card', 'library-card')
   setStatus('In room')
   if (window.lucide) lucide.createIcons()
   await refreshLibrary()
