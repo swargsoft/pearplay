@@ -20,6 +20,8 @@
     }
   </script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script src="https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
   <style>
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif; }
@@ -41,11 +43,6 @@
     .ctrl:disabled { opacity:.35;cursor:not-allowed }
     .ctrl-play { width:48px;height:48px;background:#6366f1 !important;color:#fff !important;border-radius:50% }
     .ctrl-play:hover { background:#4f46e5 !important }
-
-    input[type=file]::file-selector-button {
-      background:#27272a;color:#a1a1aa;border:none;
-      padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.78rem;margin-right:8px;
-    }
 
     .playing-bars { display:flex;align-items:flex-end;gap:1.5px;width:16px;height:16px }
     .playing-bars span { display:block;width:3px;background:#6366f1;border-radius:1px;animation:bar 1s ease-in-out infinite alternate }
@@ -142,7 +139,7 @@
       <!-- Room actions (shown after mode selected) -->
       <div id="room-actions" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
         <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Room</p>
-        <div class="flex gap-2">
+        <div class="flex gap-2 mb-2">
           <input id="topic-input" type="text" placeholder="Paste room topic to join…"
             class="flex-1 bg-surface border border-border rounded-xl px-3 py-2.5 text-sm placeholder-zinc-600
                    focus:outline-none focus:border-indigo-500 transition-colors min-w-0" />
@@ -151,10 +148,17 @@
                    disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
             Join
           </button>
+        </div>
+        <div class="flex gap-2">
+          <button id="scan-btn" disabled
+            class="flex items-center gap-1.5 flex-1 justify-center px-3 py-2 rounded-xl text-sm border border-border hover:border-indigo-500 hover:text-indigo-400
+                   disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+            <i data-lucide="scan" class="w-4 h-4"></i> Scan QR
+          </button>
           <button id="create-btn" disabled
-            class="px-4 py-2.5 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
+            class="flex-1 px-4 py-2 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
                    disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-            Create
+            Create Room
           </button>
         </div>
       </div>
@@ -165,45 +169,35 @@
 
     <!-- Room info -->
     <div id="room-card" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
-      <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Room</p>
       <div class="flex items-center gap-2 mb-3">
-        <code id="room-topic" class="flex-1 text-[11px] text-zinc-600 font-mono truncate"></code>
-        <button id="copy-btn"
-          class="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors whitespace-nowrap">
-          <i data-lucide="copy" class="w-3 h-3"></i><span class="ml-1">Copy</span>
-        </button>
+        <span class="text-[10px] font-semibold text-subtle uppercase tracking-widest">Room</span>
+        <span id="room-short" class="text-sm font-bold text-zinc-100 tracking-widest"></span>
+        <div class="ml-auto flex items-center gap-2">
+          <button id="copy-btn"
+            class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i><span id="copy-label">Copy</span>
+          </button>
+          <button id="qr-btn"
+            class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
+            <i data-lucide="qr-code" class="w-3.5 h-3.5"></i><span>QR</span>
+          </button>
+        </div>
       </div>
-      <div class="flex items-center gap-4 text-sm">
-        <span class="flex items-center gap-1.5 text-zinc-400">
+      <div class="flex items-center gap-4">
+        <span id="peer-ble" class="hidden items-center gap-1.5 text-zinc-400 text-sm">
           <span id="ble-dot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
           <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
           <span id="ble-peers" class="font-semibold text-zinc-300">0</span>
         </span>
-        <span class="flex items-center gap-1.5 text-zinc-400">
+        <span id="peer-sw" class="hidden items-center gap-1.5 text-zinc-400 text-sm">
           <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
           <span id="sw-peers" class="font-semibold text-zinc-300">0</span>
         </span>
-        <span id="mode-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400"></span>
         <span class="ml-auto flex items-center gap-1.5">
           <span class="text-[10px] text-subtle">NTP</span>
           <span id="ntp-status" class="text-[11px] font-semibold text-amber-400">syncing…</span>
         </span>
       </div>
-    </div>
-
-    <!-- Upload -->
-    <div id="upload-card" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
-      <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Add Music</p>
-      <div class="flex gap-2 items-center">
-        <input type="file" id="file-input" accept="audio/*"
-          class="flex-1 text-sm text-zinc-500 bg-surface border border-border rounded-xl px-3 py-2 cursor-pointer min-w-0" />
-        <button id="upload-btn" disabled
-          class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
-                 disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-          <i data-lucide="upload" class="w-4 h-4"></i> Upload
-        </button>
-      </div>
-      <div id="upload-status" class="text-xs text-subtle mt-2 min-h-[16px]"></div>
     </div>
 
     <!-- Library -->
@@ -217,8 +211,13 @@
           <button id="play-all-btn" title="Play all" class="ctrl w-7 h-7" style="color:#71717a">
             <i data-lucide="play" class="w-4 h-4"></i>
           </button>
+          <button id="add-music-btn" title="Add music" class="ctrl w-7 h-7" style="color:#71717a">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+          </button>
+          <input type="file" id="file-input" accept="audio/*" class="hidden" />
         </div>
       </div>
+      <div id="upload-status" class="text-xs text-subtle mb-2 min-h-[14px]"></div>
       <div id="file-list"></div>
     </div>
 
@@ -263,6 +262,29 @@
 
       <div id="pp-label" class="text-center text-[11px] text-subtle mt-2">Select a mode and create or join a room</div>
 
+    </div>
+  </div>
+
+  <!-- QR modal -->
+  <div id="qr-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70" onclick="this.classList.add('hidden')">
+    <div class="bg-card border border-border rounded-2xl p-5 flex flex-col items-center gap-3" onclick="event.stopPropagation()">
+      <p class="text-xs text-subtle">Scan to join room</p>
+      <canvas id="qr-canvas"></canvas>
+      <button class="text-xs text-zinc-500 hover:text-zinc-300" onclick="document.getElementById('qr-modal').classList.add('hidden')">Close</button>
+    </div>
+  </div>
+
+  <!-- Scan modal -->
+  <div id="scan-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+    <div class="bg-card border border-border rounded-2xl p-5 flex flex-col items-center gap-3 w-80">
+      <p class="text-xs text-subtle">Point camera at a PearPlay QR code</p>
+      <div class="relative w-64 h-64 rounded-xl overflow-hidden bg-black">
+        <video id="scan-video" class="w-full h-full object-cover" autoplay playsinline muted></video>
+        <canvas id="scan-canvas" class="hidden"></canvas>
+        <div class="absolute inset-0 border-2 border-indigo-500/50 rounded-xl pointer-events-none"></div>
+      </div>
+      <p id="scan-status" class="text-xs text-subtle">Scanning…</p>
+      <button id="scan-close" class="text-xs text-zinc-500 hover:text-zinc-300">Cancel</button>
     </div>
   </div>
 

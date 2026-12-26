@@ -142,6 +142,7 @@ function onWorkerReady(origin) {
   setStatus('Ready')
   $('join-btn').disabled = false
   $('create-btn').disabled = false
+  $('scan-btn').disabled = false
   pollStatus()
 }
 
@@ -182,24 +183,96 @@ $('join-btn').onclick = async () => {
 
 $('copy-btn').onclick = () => {
   navigator.clipboard.writeText(currentTopic)
-  $('copy-btn').innerHTML = '<i data-lucide="check" class="w-3 h-3 inline"></i> Copied!'
+  const label = $('copy-label')
+  const icon = $('copy-btn').querySelector('i')
+  label.textContent = 'Copied!'
+  icon.setAttribute('data-lucide', 'check')
   if (window.lucide) lucide.createIcons({ nodes: [$('copy-btn')] })
   setTimeout(() => {
-    $('copy-btn').innerHTML = '<i data-lucide="copy" class="w-3 h-3 inline"></i> Copy'
+    label.textContent = 'Copy'
+    icon.setAttribute('data-lucide', 'copy')
     if (window.lucide) lucide.createIcons({ nodes: [$('copy-btn')] })
   }, 1500)
 }
+
+$('qr-btn').onclick = () => {
+  $('qr-modal').classList.remove('hidden')
+  // QRCode lib loads async — retry until available
+  const tryRender = () => {
+    if (window.QRCode) {
+      QRCode.toCanvas($('qr-canvas'), currentTopic, { width: 220, margin: 2, color: { dark: '#ffffff', light: '#18181b' } }, () => {})
+    } else {
+      setTimeout(tryRender, 100)
+    }
+  }
+  tryRender()
+}
+
+// ─── QR Scanner ──────────────────────────────────────────────────────────────
+
+let _scanStream = null
+let _scanRaf = null
+
+function stopScan() {
+  if (_scanRaf) { cancelAnimationFrame(_scanRaf); _scanRaf = null }
+  if (_scanStream) { _scanStream.getTracks().forEach(t => t.stop()); _scanStream = null }
+  $('scan-modal').classList.add('hidden')
+}
+
+$('scan-btn').onclick = async () => {
+  $('scan-modal').classList.remove('hidden')
+  $('scan-status').textContent = 'Starting camera…'
+  try {
+    _scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    const video = $('scan-video')
+    video.srcObject = _scanStream
+    await video.play()
+    const canvas = $('scan-canvas')
+    const ctx = canvas.getContext('2d')
+    $('scan-status').textContent = 'Scanning…'
+    const tick = () => {
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        ctx.drawImage(video, 0, 0)
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        const code = window.jsQR && jsQR(img.data, img.width, img.height)
+        if (code && code.data) {
+          stopScan()
+          $('topic-input').value = code.data
+          $('scan-status').textContent = ''
+          joinRoom(code.data)
+          return
+        }
+      }
+      _scanRaf = requestAnimationFrame(tick)
+    }
+    _scanRaf = requestAnimationFrame(tick)
+  } catch (e) {
+    $('scan-status').textContent = 'Camera error: ' + e.message
+  }
+}
+
+$('scan-close').onclick = stopScan
 
 async function joinRoom(topic) {
   setStatus('Joining…')
   await send('joinRoom', { topic, mode: selectedMode || 'internet' })
   currentTopic = topic
-  $('room-topic').textContent = topic
+  $('room-short').textContent = '#' + topic.slice(0, 5).toUpperCase()
   $('welcome-screen').classList.add('hidden')
   $('room-card').classList.remove('hidden')
-  $('upload-card').classList.remove('hidden')
+  $('upload-card') && $('upload-card').classList.add('hidden')
   $('library-card').classList.remove('hidden')
-  $('mode-badge').textContent = { internet: 'Internet', lan: 'LAN', ble: 'BLE' }[selectedMode]
+  // show peer indicators based on mode
+  const m = selectedMode || 'internet'
+  if (m === 'ble') {
+    $('peer-ble').classList.remove('hidden'); $('peer-ble').classList.add('flex')
+    $('peer-sw').classList.add('hidden')
+  } else if (m === 'lan' || m === 'internet') {
+    $('peer-sw').classList.remove('hidden'); $('peer-sw').classList.add('flex')
+    $('peer-ble').classList.add('hidden')
+  }
   setStatus('In room')
   if (window.lucide) lucide.createIcons()
   await refreshLibrary()
@@ -207,23 +280,19 @@ async function joinRoom(topic) {
 
 // ─── Audio upload ─────────────────────────────────────────────────────────────
 
-$('file-input').onchange = () => {
-  $('upload-btn').disabled = !$('file-input').files.length
-}
+$('add-music-btn').onclick = () => $('file-input').click()
 
-$('upload-btn').onclick = async () => {
+$('file-input').onchange = async () => {
   const file = $('file-input').files[0]
   if (!file) return
-  $('upload-status').textContent = 'Storing…'
-  $('upload-btn').disabled = true
+  $('upload-status').textContent = 'Uploading…'
   const buf = await file.arrayBuffer()
-  const { name, url } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
-  $('upload-status').innerHTML = `<span class="text-emerald-400">✓ Added: ${name}</span>`
-  $('upload-btn').disabled = false
+  const { name } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
+  $('upload-status').textContent = ''
   $('file-input').value = ''
   await refreshLibrary()
   await send('appendToQueue', { audioKey: name, name })
-  queue.push({ audioKey: name, name, url })
+  queue.push({ audioKey: name, name, url: libraryMap.get(name) })
   updatePlayPauseBtn()
   updateQueueBtns()
 }
