@@ -61,7 +61,7 @@ export async function ready({ storage }) {
 
 // ─── Room ────────────────────────────────────────────────────────────────────
 
-export async function joinRoom({ topic }) {
+export async function joinRoom({ topic, mode = 'internet' }) {
   roomTopic = Buffer.isBuffer(topic) ? topic : Buffer.from(topic, 'hex')
 
   base = new Autobase(store, null, {
@@ -73,6 +73,7 @@ export async function joinRoom({ topic }) {
   initTransport({
     keyPair,
     topic: roomTopic,
+    mode,
     onConn: (conn) => {
       store.replicate(conn)
       conn.on('error', () => {})
@@ -348,7 +349,6 @@ export function getBlobsCore() { return blobs?.core ?? null }
 export function onRoomUpdate(cb) { _onUpdate = cb }
 export function getTransportStatus() { return status() }
 export function setNetworkOnline(online) { setOnline(online) }
-export function setNetworkMode(mode) { setMode(mode) }
 export async function suspendRoom() { await suspend() }
 export async function resumeRoom() { await resume({ keyPair, topic: roomTopic }) }
 

@@ -48,8 +48,8 @@ import('@pearplay/core/backend/roomApi.js')
     pipe.write(JSON.stringify({ event: 'worker-error', error: e.message }))
   })
 
-on('joinRoom', async ({ topic }) => {
-  await roomApi.joinRoom({ topic })
+on('joinRoom', async ({ topic, mode }) => {
+  await roomApi.joinRoom({ topic, mode: mode || 'internet' })
   roomApi.startNtp()
   roomApi.onRoomUpdate((op) => {
     if (op.type === 'track-added') pipe.write(JSON.stringify({ event: 'track-added', name: op.name }))
@@ -145,9 +145,6 @@ on('schedulePause', async ({ delayMs }) => {
 
 on('getNtpState', async () => roomApi.getNtpState())
 on('getTransportStatus', async () => roomApi.getTransportStatus())
-
-on('setNetworkMode', ({ mode }) => { roomApi.setNetworkMode(mode); return { done: true } })
-
 
 on('destroy', async () => {
   await blobServer?.close()

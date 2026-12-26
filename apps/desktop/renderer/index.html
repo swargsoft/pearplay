@@ -26,19 +26,15 @@
     ::-webkit-scrollbar { width: 4px; }
     ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 99px; }
 
-    /* progress bar */
-    .prog-track { position: relative; height: 4px; background: #27272a; border-radius: 99px; cursor: pointer; }
-    .prog-fill  { height: 4px; background: linear-gradient(90deg,#6366f1,#a78bfa); border-radius: 99px; pointer-events: none; transition: width .25s linear; }
+    .prog-track { position:relative;height:4px;background:#27272a;border-radius:99px;cursor:pointer; }
+    .prog-fill  { height:4px;background:linear-gradient(90deg,#6366f1,#a78bfa);border-radius:99px;pointer-events:none;transition:width .25s linear; }
 
-    /* dl bar */
-    .dl-track { height: 2px; background: #27272a; border-radius: 99px; margin-top: 4px; }
-    .dl-fill  { height: 2px; background: #f59e0b; border-radius: 99px; transition: width .3s ease; }
+    .dl-track { height:2px;background:#27272a;border-radius:99px;margin-top:4px; }
+    .dl-fill  { height:2px;background:#f59e0b;border-radius:99px;transition:width .3s ease; }
 
-    /* spinner */
     .spin { width:16px;height:16px;border:2px solid #3f3f46;border-top-color:#6366f1;border-radius:50%;animation:rot .7s linear infinite;flex-shrink:0 }
     @keyframes rot { to { transform:rotate(360deg) } }
 
-    /* control btn */
     .ctrl { display:flex;align-items:center;justify-content:center;border-radius:50%;transition:background .15s,transform .1s;cursor:pointer;border:none;background:transparent;color:#a1a1aa }
     .ctrl:hover { background:#27272a;color:#fafafa }
     .ctrl:active { transform:scale(.92) }
@@ -46,13 +42,11 @@
     .ctrl-play { width:48px;height:48px;background:#6366f1 !important;color:#fff !important;border-radius:50% }
     .ctrl-play:hover { background:#4f46e5 !important }
 
-    /* file input */
     input[type=file]::file-selector-button {
       background:#27272a;color:#a1a1aa;border:none;
       padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.78rem;margin-right:8px;
     }
 
-    /* playing bars animation */
     .playing-bars { display:flex;align-items:flex-end;gap:1.5px;width:16px;height:16px }
     .playing-bars span { display:block;width:3px;background:#6366f1;border-radius:1px;animation:bar 1s ease-in-out infinite alternate }
     .playing-bars span:nth-child(1) { animation-delay:0s;height:5px }
@@ -60,50 +54,114 @@
     .playing-bars span:nth-child(3) { animation-delay:.66s;height:7px }
     @keyframes bar { from{height:3px} to{height:14px} }
 
-    /* paused bars (static short) */
     .paused-bars { display:flex;align-items:flex-end;gap:1.5px;width:16px;height:16px }
     .paused-bars span { display:block;width:3px;background:#6366f1;border-radius:1px }
     .paused-bars span:nth-child(1){height:8px}.paused-bars span:nth-child(2){height:12px}.paused-bars span:nth-child(3){height:5px}
 
-    /* network mode toggle */
-    .mode-btn.active { background:#27272a; color:#fafafa; }
-    .mode-btn.auto { background:#27272a; color:#6366f1; }
+    .fade-in { animation:fi .2s ease both }
+    @keyframes fi { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+    .mode-card { border:2px solid #27272a;border-radius:1rem;padding:.875rem;cursor:pointer;transition:border-color .15s,background .15s;background:#18181b; }
+    .mode-card:hover { border-color:#4f46e5;background:#1c1c22 }
+    .mode-card.selected { border-color:#6366f1;background:#1c1c22 }
   </style>
 </head>
 <body class="bg-surface text-zinc-100 min-h-screen">
 
-  <!-- ── Scrollable content ── -->
   <div class="max-w-xl mx-auto px-4 pt-6 pb-36 space-y-3">
 
     <!-- Header -->
     <div class="flex items-center gap-3 mb-5">
-      <span class="text-2xl select-none">🍐</span>
+      <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center flex-shrink-0">
+        <i data-lucide="music-2" class="w-5 h-5 text-white"></i>
+      </div>
       <div>
         <h1 class="text-lg font-semibold tracking-tight leading-none">PearPlay</h1>
-        <p class="text-xs text-subtle mt-0.5">Offline sync · BLE &amp; WiFi · no servers</p>
+        <p class="text-xs text-subtle mt-0.5">Offline sync · no servers</p>
       </div>
       <span id="status-pill" class="ml-auto text-xs px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-400">Starting…</span>
     </div>
 
-    <!-- Join / Create -->
-    <div id="join-card" class="bg-card border border-border rounded-2xl p-4 fade-in">
-      <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Room</p>
-      <div class="flex gap-2">
-        <input id="topic-input" type="text" placeholder="Paste room topic to join…"
-          class="flex-1 bg-surface border border-border rounded-xl px-3 py-2.5 text-sm placeholder-zinc-600
-                 focus:outline-none focus:border-indigo-500 transition-colors min-w-0" />
-        <button id="join-btn" disabled
-          class="px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
-                 disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-          Join
-        </button>
-        <button id="create-btn" disabled
-          class="px-4 py-2.5 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
-                 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-          Create
-        </button>
+    <!-- ── Welcome screen ── -->
+    <div id="welcome-screen" class="space-y-3 fade-in">
+
+      <!-- Mode picker -->
+      <div class="bg-card border border-border rounded-2xl p-4">
+        <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-1">Connection Mode</p>
+        <p class="text-xs text-zinc-500 mb-4">Choose how you want to connect before creating or joining a room.</p>
+        <div class="space-y-2">
+
+          <div class="mode-card" data-mode="internet">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="globe" class="w-4 h-4 text-indigo-400"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium">Internet</div>
+                <div class="text-xs text-subtle mt-0.5">Connect over the internet via DHT — works across any network</div>
+              </div>
+              <div id="check-internet" class="w-4 h-4 rounded-full bg-indigo-600 flex items-center justify-center flex-shrink-0 opacity-0">
+                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+              </div>
+            </div>
+          </div>
+
+          <div class="mode-card" data-mode="lan">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="network" class="w-4 h-4 text-emerald-400"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium">LAN / Hotspot</div>
+                <div class="text-xs text-subtle mt-0.5">Same WiFi or mobile hotspot — no internet required</div>
+              </div>
+              <div id="check-lan" class="w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center flex-shrink-0 opacity-0">
+                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+              </div>
+            </div>
+          </div>
+
+          <div class="mode-card" data-mode="ble">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="bluetooth" class="w-4 h-4 text-blue-400"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium">Bluetooth (BLE)</div>
+                <div class="text-xs text-subtle mt-0.5">Nearby devices only — slowest, no WiFi needed</div>
+              </div>
+              <div id="check-ble" class="w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center flex-shrink-0 opacity-0">
+                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+              </div>
+            </div>
+          </div>
+
+        </div>
       </div>
+
+      <!-- Room actions (shown after mode selected) -->
+      <div id="room-actions" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
+        <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Room</p>
+        <div class="flex gap-2">
+          <input id="topic-input" type="text" placeholder="Paste room topic to join…"
+            class="flex-1 bg-surface border border-border rounded-xl px-3 py-2.5 text-sm placeholder-zinc-600
+                   focus:outline-none focus:border-indigo-500 transition-colors min-w-0" />
+          <button id="join-btn" disabled
+            class="px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
+                   disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
+            Join
+          </button>
+          <button id="create-btn" disabled
+            class="px-4 py-2.5 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
+                   disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
+            Create
+          </button>
+        </div>
+      </div>
+
     </div>
+
+    <!-- ── In-room screens ── -->
 
     <!-- Room info -->
     <div id="room-card" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
@@ -115,7 +173,7 @@
           <i data-lucide="copy" class="w-3 h-3"></i><span class="ml-1">Copy</span>
         </button>
       </div>
-      <div class="flex items-center gap-4 text-sm mb-3">
+      <div class="flex items-center gap-4 text-sm">
         <span class="flex items-center gap-1.5 text-zinc-400">
           <span id="ble-dot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
           <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
@@ -124,31 +182,12 @@
         <span class="flex items-center gap-1.5 text-zinc-400">
           <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
           <span id="sw-peers" class="font-semibold text-zinc-300">0</span>
-          <span id="sw-mode" class="text-[10px] text-zinc-600"></span>
         </span>
+        <span id="mode-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400"></span>
         <span class="ml-auto flex items-center gap-1.5">
           <span class="text-[10px] text-subtle">NTP</span>
           <span id="ntp-status" class="text-[11px] font-semibold text-amber-400">syncing…</span>
         </span>
-      </div>
-
-      <!-- Network mode toggle -->
-      <div class="flex items-center gap-2">
-        <span class="text-[10px] text-subtle uppercase tracking-widest">Network</span>
-        <div class="ml-auto flex items-center bg-surface rounded-xl p-0.5 gap-0.5">
-          <button data-mode="internet" id="mode-internet"
-            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
-            <i data-lucide="globe" class="w-3 h-3"></i> Internet
-          </button>
-          <button data-mode="lan" id="mode-lan"
-            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
-            <i data-lucide="network" class="w-3 h-3"></i> LAN
-          </button>
-          <button data-mode="ble" id="mode-ble"
-            class="mode-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all text-zinc-500">
-            <i data-lucide="bluetooth" class="w-3 h-3"></i> BLE
-          </button>
-        </div>
       </div>
     </div>
 
@@ -172,12 +211,10 @@
       <div class="flex items-center mb-3">
         <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest">Library</p>
         <div class="ml-auto flex items-center gap-1">
-          <button id="shuffle-btn" title="Shuffle"
-            class="ctrl w-7 h-7" style="color:#71717a">
+          <button id="shuffle-btn" title="Shuffle" class="ctrl w-7 h-7" style="color:#71717a">
             <i data-lucide="shuffle" class="w-4 h-4"></i>
           </button>
-          <button id="play-all-btn" title="Play all"
-            class="ctrl w-7 h-7" style="color:#71717a">
+          <button id="play-all-btn" title="Play all" class="ctrl w-7 h-7" style="color:#71717a">
             <i data-lucide="play" class="w-4 h-4"></i>
           </button>
         </div>
@@ -189,13 +226,10 @@
 
   <!-- ── Fixed bottom player ── -->
   <div id="player-bar"
-    class="fixed bottom-0 left-0 right-0 z-50
-           border-t border-border bg-card/95 backdrop-blur-xl px-4 py-3">
+    class="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-card/95 backdrop-blur-xl px-4 py-3">
     <div class="max-w-xl mx-auto">
 
-      <!-- Track info row -->
       <div class="flex items-center gap-3 mb-2.5">
-        <!-- Album art placeholder -->
         <div class="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center flex-shrink-0">
           <i data-lucide="music" class="w-4 h-4 text-indigo-400"></i>
         </div>
@@ -203,42 +237,35 @@
           <div id="now-playing" class="text-sm font-medium truncate text-zinc-300">Nothing playing</div>
           <div id="player-status" class="text-xs text-subtle mt-0.5">—</div>
         </div>
-        <!-- NTP / sync indicator -->
         <div id="sync-dot" class="w-2 h-2 rounded-full bg-zinc-700 flex-shrink-0" title="NTP sync"></div>
       </div>
 
-      <!-- Progress scrubber -->
       <div class="flex items-center gap-2 mb-3">
         <span id="pos-current" class="text-[11px] text-subtle w-8 text-right tabular-nums">0:00</span>
-        <div class="prog-track flex-1" id="prog-track">
+        <div class="prog-track flex-1">
           <div id="progress-bar" class="prog-fill" style="width:0%"></div>
         </div>
         <span id="pos-total" class="text-[11px] text-subtle w-8 tabular-nums">0:00</span>
       </div>
 
-      <!-- Controls -->
       <div class="flex items-center justify-center gap-5">
         <button id="prev-btn" class="ctrl w-9 h-9" disabled>
           <i data-lucide="skip-back" class="w-5 h-5"></i>
         </button>
-
         <button id="playpause-btn" class="ctrl ctrl-play" disabled>
           <span class="spin hidden" id="pp-spinner"></span>
           <i data-lucide="play" id="pp-icon" class="w-5 h-5"></i>
         </button>
-
         <button id="next-btn" class="ctrl w-9 h-9" disabled>
           <i data-lucide="skip-forward" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <!-- State label under controls -->
-      <div id="pp-label" class="text-center text-[11px] text-subtle mt-2">⏳ Syncing…</div>
+      <div id="pp-label" class="text-center text-[11px] text-subtle mt-2">Select a mode and create or join a room</div>
 
     </div>
   </div>
 
-  <audio id="audio-el" style="display:none"></audio>
   <script type="module" src="./app.js"></script>
   <script>lucide.createIcons()</script>
 </body>
