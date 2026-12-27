@@ -70,10 +70,24 @@ function copyProdDeps(buildPath) {
 
       if (!fs.existsSync(dest)) {
         fs.mkdirSync(path.dirname(dest), { recursive: true })
+        const platformArch = `${process.platform}-${process.arch}`
         fs.cpSync(src, dest, {
           recursive: true,
           dereference: true,
-          filter: (p) => path.basename(p) !== '.bin'
+          // Drop .bin shims and native prebuilds for other platforms/arches.
+          filter: (p) => {
+            if (path.basename(p) === '.bin') return false
+            const rel = path.relative(src, p)
+            const segs = rel.split(path.sep)
+            const prebuildsIdx = segs.indexOf('prebuilds')
+            if (prebuildsIdx !== -1 && segs.length > prebuildsIdx + 1) {
+              const target = segs[prebuildsIdx + 1]
+              if (/^(darwin|linux|win32|android|ios)-/.test(target) && target !== platformArch) {
+                return false
+              }
+            }
+            return true
+          }
         })
         copied++
       }
