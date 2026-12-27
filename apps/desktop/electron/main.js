@@ -8,6 +8,13 @@ const { command, flag } = require('paparam')
 const pkg = require('../package.json')
 
 const { name, productName, version, upgrade } = pkg
+// In dev the menubar/dock otherwise show "Electron"; packaged builds already use productName.
+app.setName(productName)
+app.setAboutPanelOptions({
+  applicationName: productName,
+  applicationVersion: version,
+  copyright: 'Crafted by SwargSoft'
+})
 const mainWorker = '/workers/main.js'
 const workers = new Map()
 
@@ -72,8 +79,36 @@ function getWorker(specifier) {
 ipcMain.handle('pear:startWorker', (_, specifier) => { getWorker(specifier); return true })
 
 app.whenReady().then(async () => {
+  const iconPath = path.join(__dirname, '../assets/icon.png')
+
+  // App / dock icon (macOS dock; Windows/Linux taskbar via BrowserWindow icon)
+  if (isMac && app.dock) app.dock.setIcon(iconPath)
+
+  // Splash screen with branding
+  const splash = new BrowserWindow({
+    width: 340,
+    height: 400,
+    frame: false,
+    resizable: false,
+    movable: true,
+    show: true,
+    center: true,
+    backgroundColor: '#0c0c0e',
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  splash.loadFile(path.join(__dirname, '../renderer/splash.html'))
+
   const win = new BrowserWindow({
     width: 1100, height: 750,
+    show: false,
+    icon: iconPath,
+    backgroundColor: '#0c0c0e',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       sandbox: true,
@@ -82,6 +117,17 @@ app.whenReady().then(async () => {
     }
   })
   await win.loadFile(path.join(__dirname, '../renderer/index.html'))
+
+  // Keep splash visible briefly so the brand registers, then reveal the app
+  const startedAt = Date.now()
+  const minSplashMs = 900
+  const reveal = () => {
+    if (win.isDestroyed()) return
+    win.show()
+    if (!splash.isDestroyed()) splash.close()
+  }
+  const remaining = Math.max(0, minSplashMs - (Date.now() - startedAt))
+  setTimeout(reveal, remaining)
 })
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

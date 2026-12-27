@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PearPlay</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0c0c0e;
+      -webkit-app-region: drag;
+      user-select: none;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+      color: #fafafa;
+    }
+    .logo {
+      width: 132px;
+      height: 132px;
+      border-radius: 28px;
+      box-shadow: 0 0 60px rgba(99, 102, 241, .35);
+      animation: rise .5s ease both;
+    }
+    .brand {
+      margin-top: 22px;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -.02em;
+      background: linear-gradient(90deg, #a78bfa, #60a5fa);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: rise .5s .08s ease both;
+    }
+    .tagline {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #71717a;
+      animation: rise .5s .16s ease both;
+    }
+    .dots {
+      margin-top: 26px;
+      display: flex;
+      gap: 6px;
+    }
+    .dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #6366f1;
+      animation: pulse 1s ease-in-out infinite;
+    }
+    .dots span:nth-child(2) { animation-delay: .15s; }
+    .dots span:nth-child(3) { animation-delay: .3s; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    @keyframes pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <img class="logo" src="./assets/logo.png" alt="PearPlay" />
+  <div class="brand">PearPlay</div>
+  <div class="tagline">Play songs together</div>
+  <div class="dots"><span></span><span></span><span></span></div>
+</body>
+</html>

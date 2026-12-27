@@ -6,6 +6,7 @@ module.exports = {
     name: 'PearPlay',
     executableName: 'pearplay',
     appVersion: version,
+    icon: 'assets/icon',
 
     // ── macOS signing ──────────────────────────────────────────────────────
     // Uncomment when APPLE_CERTIFICATE + APPLE_ID secrets are set in GitHub.
