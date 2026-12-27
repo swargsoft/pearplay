@@ -8,6 +8,7 @@ import hyperCoreCrypto from 'hypercore-crypto'
 import b4a from 'b4a'
 import Protomux from 'protomux'
 import c from 'compact-encoding'
+import NoiseSecretStream from '@hyperswarm/secret-stream'
 import { initTransport, start, suspend, resume, destroy as destroyTransport, setOnline, status } from './transport.js'
 
 let store = null
@@ -69,11 +70,12 @@ export async function joinRoom({ topic, mode = 'internet' }) {
     const { startLan } = await import('./lan.js')
     await startLan({
       topic: 'pearplay-lan',
-      onConn: (conn) => {
-        console.error(ts(), '[roomApi] lan conn received')
-        store.replicate(conn)
-        conn.on('error', () => {})
-        _setupProtomux(conn)
+      onConn: (rawSock, isInitiator) => {
+        console.error(ts(), '[roomApi] lan conn received, initiator:', isInitiator)
+        const noiseStream = new NoiseSecretStream(isInitiator, rawSock, { keyPair })
+        noiseStream.on('error', () => {})
+        store.replicate(noiseStream)
+        _setupProtomux(noiseStream)
       }
     })
     console.error(ts(), '[roomApi] lan started')

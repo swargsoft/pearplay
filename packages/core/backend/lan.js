@@ -36,7 +36,7 @@ export function startLan({ topic, onConn }) {
           console.error(ts(), '[lan] peer accepted:', remoteIp)
           sock.on('error', () => {})
           sock.on('close', () => { _peers.delete(remoteIp) })
-          _onConn(sock)
+          _onConn(sock, false)  // server side = not initiator
         })
       })
     } catch (e) {
@@ -123,7 +123,7 @@ function _tryConnect(ip) {
     console.error(ts(), '[lan] outbound connected to', ip)
     sock.on('error', () => { _peers.delete(ip) })
     sock.on('close', () => { _peers.delete(ip) })
-    _onConn(sock)
+    _onConn(sock, true)  // client side = initiator
   })
   sock.on('timeout', () => { try { sock.destroy() } catch {} })
   sock.on('error', () => {})
