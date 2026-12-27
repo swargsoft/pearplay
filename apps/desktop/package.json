@@ -2,6 +2,8 @@
   "name": "@pearplay/desktop",
   "productName": "PearPlay",
   "version": "0.1.0",
+  "description": "Play songs together — Internet, LAN, and Bluetooth",
+  "author": "SwargSoft",
   "type": "commonjs",
   "main": "electron/main.js",
   "upgrade": "pear://qxenz5wmspmryjc13m9yzsqj1conqotn8fb4ocbufwtz9mtbqq5o",
