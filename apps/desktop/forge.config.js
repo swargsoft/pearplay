@@ -1,4 +1,5 @@
 const { version } = require('./package.json')
+const { copyProdDeps } = require('./scripts/copy-prod-deps')
 
 module.exports = {
   packagerConfig: {
@@ -7,6 +8,10 @@ module.exports = {
     executableName: 'pearplay',
     appVersion: version,
     icon: 'assets/icon',
+    // Workspace dependencies are hoisted to the repo-root node_modules, so
+    // electron-packager (which only copies apps/desktop) would miss them.
+    // Copy the production dependency closure into the packaged app.
+    afterPrune: [({ buildPath }) => copyProdDeps(buildPath)],
 
     // ── macOS signing ──────────────────────────────────────────────────────
     // Uncomment when APPLE_CERTIFICATE + APPLE_ID secrets are set in GitHub.
