@@ -7,7 +7,38 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # needed to create GitHub Release and upload assets
+  contents: write
+
+# ─── HOW TO ENABLE SIGNING ────────────────────────────────────────────────────
+#
+# macOS (requires Apple Developer account — $99/yr)
+# ------------------------------------------------
+# 1. Export your "Developer ID Application" cert from Keychain as a .p12 file
+# 2. base64 encode it:  base64 -i cert.p12 | pbcopy
+# 3. Add GitHub repo secrets:
+#      APPLE_CERTIFICATE          → base64 encoded .p12
+#      APPLE_CERTIFICATE_PASSWORD → .p12 export password
+#      APPLE_ID                   → your Apple ID email
+#      APPLE_ID_PASSWORD          → app-specific password (appleid.apple.com)
+#      APPLE_TEAM_ID              → 10-char team ID from developer.apple.com
+# 4. In forge.config.js uncomment the osxSign + osxNotarize blocks
+#
+# Windows (requires cert from DigiCert/Sectigo — ~$200-400/yr)
+# -------------------------------------------------------------
+# 1. Export your code signing cert as a .pfx file
+# 2. base64 encode it:  base64 -i cert.pfx | pbcopy
+# 3. Add GitHub repo secrets:
+#      WINDOWS_CERTIFICATE          → base64 encoded .pfx
+#      WINDOWS_CERTIFICATE_PASSWORD → .pfx password
+# 4. In forge.config.js uncomment the certificateFile + certificatePassword lines
+#
+# ─── UNSIGNED WORKAROUND FOR USERS (until certs are purchased) ────────────────
+#
+# macOS: right-click the .app → Open → Open anyway
+#        OR run: xattr -rd com.apple.quarantine /Applications/PearPlay.app
+#
+# Windows: click "More info" → "Run anyway" on the SmartScreen dialog
+# ─────────────────────────────────────────────────────────────────────────────
 
 jobs:
   build:
@@ -15,10 +46,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest      # Apple Silicon (M-chip) runner
+          - os: macos-latest   # Apple Silicon (M-chip)
             platform: mac-arm64
             arch: arm64
-          - os: macos-13          # Intel runner
+          - os: macos-13       # Intel
             platform: mac-x64
             arch: x64
           - os: windows-latest
@@ -38,14 +69,53 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      # Linux needs these libs for Electron
-      - name: Install Linux deps
+      - name: Install Linux system deps
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 \
             libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
             libxfixes3 libxrandr2 libgbm1 libasound2
+
+      # ── macOS signing: import cert into keychain ──────────────────────────
+      # Remove this step if APPLE_CERTIFICATE secret is not set yet
+      - name: Import Apple certificate
+        if: |
+          runner.os == 'macOS' &&
+          secrets.APPLE_CERTIFICATE != ''
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          echo "$APPLE_CERTIFICATE" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" \
+            -k "$KEYCHAIN_PATH" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+      # ── Windows signing: decode .pfx to disk ─────────────────────────────
+      # Remove this step if WINDOWS_CERTIFICATE secret is not set yet
+      - name: Decode Windows certificate
+        if: |
+          runner.os == 'Windows' &&
+          secrets.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+        run: |
+          $certBytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+          $certPath  = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($certPath, $certBytes)
+          echo "WINDOWS_CERT_PATH=$certPath" >> $env:GITHUB_ENV
 
       - name: Install dependencies
         run: npm ci
@@ -55,6 +125,13 @@ jobs:
         env:
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
+          # macOS signing env (only used when forge.config.js osxSign is enabled)
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Windows signing env (only used when forge.config.js certificateFile is enabled)
+          WINDOWS_CERT_PATH: ${{ env.WINDOWS_CERT_PATH }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: npm run make -- --arch=${{ matrix.arch }}
 
       - name: Rename & collect artifacts
@@ -65,17 +142,12 @@ jobs:
           OUTDIR="../../dist-artifacts"
           mkdir -p "$OUTDIR"
 
-          # DMG (macOS)
           find out/make -name "*.dmg" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.dmg"
           done
-
-          # ZIP (Linux)
           find out/make -name "*.zip" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.zip"
           done
-
-          # EXE (Windows Squirrel setup)
           find out/make -name "*Setup*.exe" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.exe"
           done
@@ -83,7 +155,7 @@ jobs:
           echo "--- collected artifacts ---"
           ls -lh "$OUTDIR"
 
-      - name: Upload artifacts
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: pearplay-${{ matrix.platform }}
@@ -114,4 +186,21 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+          body: |
+            ## Installation
+
+            | Platform | File |
+            |----------|------|
+            | macOS (Apple Silicon) | `pearplay.mac-arm64.*.dmg` |
+            | macOS (Intel) | `pearplay.mac-x64.*.dmg` |
+            | Windows | `pearplay.windows.*.exe` |
+            | Linux | `pearplay.linux.*.zip` |
+
+            > **macOS unsigned notice** — if you see "cannot be opened because the developer cannot be verified":
+            > right-click the app → Open → Open anyway, or run:
+            > ```
+            > xattr -rd com.apple.quarantine /Applications/PearPlay.app
+            > ```
+            >
+            > **Windows unsigned notice** — if SmartScreen appears, click "More info" → "Run anyway"
           files: dist-artifacts/**/*
