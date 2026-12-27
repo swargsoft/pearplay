@@ -32,9 +32,9 @@ export async function initTransport({ keyPair, topic, onConn, mode = 'internet' 
     console.error(ts(), '[transport] mode: lan (UDP broadcast + bare-tcp)')
     await startLan({
       topic,
-      onConn: (conn) => {
+      onConn: (conn, isInitiator) => {
         console.error(ts(), '[transport] lan conn handed to roomApi')
-        _onConn(conn, 'lan')
+        _onConn(conn, isInitiator)
       }
     })
 

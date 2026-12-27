@@ -67,9 +67,10 @@ export async function joinRoom({ topic, mode = 'internet' }) {
 
   if (mode === 'lan') {
     // LAN: no DHT, no Autobase — just start TCP discovery and replicate corestore directly
-    const { startLan } = await import('./lan.js')
-    await startLan({
+    await initTransport({
+      keyPair,
       topic: 'pearplay-lan',
+      mode: 'lan',
       onConn: (rawSock, isInitiator) => {
         console.error(ts(), '[roomApi] lan conn received, initiator:', isInitiator)
         const noiseStream = new NoiseSecretStream(isInitiator, rawSock, { keyPair })

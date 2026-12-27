@@ -180,7 +180,8 @@ const LAN_TOPIC = 'pearplay1an00000000000000000000000000000000000000000000000000
 
 $('lan-start-btn').onclick = async () => {
   await audioCtx.resume()
-  isHost = true  // in LAN everyone is equal, but we set host so NTP/play works
+  isHost = true
+  peerReady = true  // LAN: no host/joiner distinction, skip peer-ready gate
   await joinRoom(LAN_TOPIC)
 }
 
