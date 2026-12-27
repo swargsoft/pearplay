@@ -23,5 +23,6 @@ contextBridge.exposeInMainWorld('bridge', {
     const wrap = (_, code) => cb(code)
     ipcRenderer.on('pear:worker:exit:' + s, wrap)
     return () => ipcRenderer.removeListener('pear:worker:exit:' + s, wrap)
-  }
+  },
+  log: (level, message) => ipcRenderer.send('renderer-log', level, message)
 })

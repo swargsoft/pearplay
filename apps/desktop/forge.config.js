@@ -8,6 +8,13 @@ module.exports = {
     executableName: 'pearplay',
     appVersion: version,
     icon: 'assets/icon',
+    // macOS privacy usage descriptions — required for local network
+    // (LAN / Hyperswarm UDP) and Bluetooth access in packaged builds.
+    extendInfo: {
+      NSLocalNetworkUsageDescription: 'PearPlay discovers and connects to nearby devices on your local network to sync music playback.',
+      NSBluetoothAlwaysUsageDescription: 'PearPlay uses Bluetooth to connect nearby devices for synced music playback.',
+      NSBluetoothPeripheralUsageDescription: 'PearPlay uses Bluetooth to connect nearby devices for synced music playback.'
+    },
     // Workspace dependencies are hoisted to the repo-root node_modules, so
     // electron-packager (which only copies apps/desktop) would miss them.
     // Copy the production dependency closure into the packaged app.

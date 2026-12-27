@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron')
 const os = require('os')
 const path = require('path')
+const fs = require('fs')
 const PearRuntime = require('pear-runtime')
 const FramedStream = require('framed-stream')
 const { isMac, isLinux } = require('which-runtime')
@@ -46,6 +47,46 @@ function sendToAll(channel, data) {
   }
 }
 
+// ─── File logging (works for installed builds launched from Finder/Dock) ─────
+
+const logDir = path.join(getDir(), 'logs')
+const logFile = path.join(logDir, 'pearplay.log')
+try {
+  fs.mkdirSync(logDir, { recursive: true })
+  // Simple rotation: keep one previous log up to ~5 MB
+  if (fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1024 * 1024) {
+    fs.renameSync(logFile, path.join(logDir, 'pearplay.old.log'))
+  }
+} catch {}
+
+function appendLog(scope, args) {
+  const text = args.map((a) => {
+    if (typeof a === 'string') return a
+    if (a instanceof Error) return a.stack || a.message
+    try { return JSON.stringify(a) } catch { return String(a) }
+  }).join(' ')
+  try {
+    fs.appendFileSync(logFile, `${new Date().toISOString()} [${scope}] ${text}\n`)
+  } catch {}
+}
+
+// Mirror console output to the log file
+for (const level of ['log', 'warn', 'error']) {
+  const orig = console[level].bind(console)
+  console[level] = (...args) => {
+    orig(...args)
+    appendLog(level === 'log' ? 'main' : level, args)
+  }
+}
+
+ipcMain.on('renderer-log', (_, level, message) => {
+  appendLog(`renderer:${level}`, [message])
+})
+
+console.log(`[main] ${productName} v${version} starting (packaged=${app.isPackaged}, platform=${process.platform}, arch=${process.arch})`)
+console.log(`[main] logs: ${logFile}`)
+console.log(`[main] storage: ${getDir()}`)
+
 function getWorker(specifier) {
   if (workers.has(specifier)) return workers.get(specifier)
 
@@ -63,8 +104,17 @@ function getWorker(specifier) {
 
   ipcMain.handle('pear:worker:writeIPC:' + specifier, (_, data) => pipe.write(data))
   pipe.on('data', (data) => sendToAll('pear:worker:ipc:' + specifier, data))
-  worker.stdout.on('data', (data) => { process.stdout.write(data); sendToAll('pear:worker:stdout:' + specifier, data) })
-  worker.stderr.on('data', (data) => { process.stderr.write(data); sendToAll('pear:worker:stderr:' + specifier, data) })
+  worker.stdout.on('data', (data) => {
+    process.stdout.write(data)
+    appendLog('worker:stdout', [data.toString().trimEnd()])
+    sendToAll('pear:worker:stdout:' + specifier, data)
+  })
+  worker.stderr.on('data', (data) => {
+    process.stderr.write(data)
+    appendLog('worker', [data.toString().trimEnd()])
+    sendToAll('pear:worker:stderr:' + specifier, data)
+  })
+  worker.once('error', (err) => console.error('[electron] worker error:', err))
   worker.once('exit', (code) => {
     console.error('[electron] worker exited with code', code)
     ipcMain.removeHandler('pear:worker:writeIPC:' + specifier)

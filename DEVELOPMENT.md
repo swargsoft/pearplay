@@ -154,6 +154,17 @@ pearplay/
 
 ---
 
+## Logging
+
+Packaged builds write logs to disk (dev mode also uses `$TMPDIR/pearplay-dev/logs/pearplay.log`):
+
+- **macOS:** `~/Library/Application Support/PearPlay/logs/pearplay.log`
+- **Windows / Linux:** `~/.config/PearPlay/logs/pearplay.log`
+
+Captured: Electron main process (`[main]`), Bare worker stdout/stderr (`[worker]`), and renderer `console.error`/`warn`, uncaught errors and rejections (`[renderer:error]`). The log rotates to `pearplay.old.log` once it exceeds 5 MB.
+
+On macOS, packaged builds declare `NSLocalNetworkUsageDescription` and `NSBluetoothAlwaysUsageDescription` in `Info.plist` via `forge.config.js` (`packagerConfig.extendInfo`), required for LAN/Hyperswarm and Bluetooth permissions.
+
 ## Branding
 
 The source logo lives at `pearplay.png` (1254×1254, transparent background). Derived assets:

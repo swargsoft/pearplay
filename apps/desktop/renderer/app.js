@@ -2,6 +2,17 @@ const bridge = window.bridge
 const dec = new TextDecoder()
 const WORKER = '/workers/main.js'
 
+// ─── Logging to disk (via preload → main) ────────────────────────────────────
+const logToFile = (level, ...args) => {
+  try { bridge.log(level, args.map(a => (a instanceof Error ? (a.stack || a.message) : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')) } catch {}
+}
+const _consoleError = console.error.bind(console)
+const _consoleWarn = console.warn.bind(console)
+console.error = (...args) => { _consoleError(...args); logToFile('error', ...args) }
+console.warn = (...args) => { _consoleWarn(...args); logToFile('warn', ...args) }
+window.addEventListener('error', (e) => logToFile('error', 'Uncaught:', e.message, e.filename + ':' + e.lineno))
+window.addEventListener('unhandledrejection', (e) => logToFile('error', 'Unhandled rejection:', e.reason))
+
 let msgId = 0
 let ntpOffset = 0
 let ntpSynced = false
@@ -123,7 +134,8 @@ bridge.onWorkerIPC(WORKER, (data) => {
   msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg.result)
 })
 
-bridge.onWorkerStderr(WORKER, (data) => console.error('[worker]', dec.decode(data)))
+// Worker stderr is already written to the log file by the main process — only echo it here
+bridge.onWorkerStderr(WORKER, (data) => _consoleError('[worker]', dec.decode(data)))
 bridge.startWorker(WORKER)
 
 // ─── UI helpers ──────────────────────────────────────────────────────────────
@@ -275,8 +287,16 @@ $('scan-btn').onclick = async () => {
 $('scan-close').onclick = stopScan
 
 async function joinRoom(topic) {
+  const mode = selectedMode || 'internet'
+  console.log(`[joinRoom] mode=${mode} topic=${String(topic).slice(0, 16)}…`)
   setStatus('Joining…')
-  await send('joinRoom', { topic, mode: selectedMode || 'internet' })
+  try {
+    await send('joinRoom', { topic, mode })
+  } catch (e) {
+    console.error('[joinRoom] failed:', e)
+    setStatus('Error: ' + e.message)
+    return
+  }
   currentTopic = topic
   $('room-short').textContent = '#' + topic.slice(0, 5).toUpperCase()
   $('welcome-screen').classList.add('hidden')

@@ -104,7 +104,16 @@ You can switch between dark and light mode with the button in the top-right corn
 
 **Audio drifts slightly out of sync mid-song?** — PearPlay automatically corrects small drift within a couple of seconds. No action needed.
 
-**App looks stuck on "Starting…"** — Quit and reopen the app. If it persists, please [open an issue](https://github.com/swargsoft/pearplay/issues) with your OS and what you were doing.
+**Connecting over LAN or Internet isn't finding your other device (macOS)** — the first time you use LAN/Internet mode, allow **Local Network** access when macOS asks (or go to **System Settings → Privacy & Security → Local Network** and enable PearPlay). Also accept the firewall prompt if one appears, and make sure both devices are on the same WiFi for LAN mode.
+
+**Need logs for an installed app?** Open the log file at:
+
+- **macOS:** `~/Library/Application Support/PearPlay/logs/pearplay.log`
+- **Windows / Linux:** `~/.config/PearPlay/logs/pearplay.log`
+
+Logs include the main process, worker, and renderer output — useful when reporting an issue.
+
+**App looks stuck on "Starting…"** — Quit and reopen the app. If it persists, please [open an issue](https://github.com/swargsoft/pearplay/issues) with your OS, the log file contents, and what you were doing.
 
 ---
 
