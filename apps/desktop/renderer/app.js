@@ -215,7 +215,7 @@ $('join-btn').onclick = async () => {
 $('copy-btn').onclick = () => {
   navigator.clipboard.writeText(currentTopic)
   const label = $('copy-label')
-  const icon = $('copy-btn').querySelector('i')
+  const icon = $('copy-btn').querySelector('svg')
   label.textContent = 'Copied!'
   icon.setAttribute('data-lucide', 'check')
   if (window.lucide) lucide.createIcons({ nodes: [$('copy-btn')] })

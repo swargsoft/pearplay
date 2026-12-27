@@ -10,6 +10,7 @@ let _topicHex  = null
 let _peers     = new Set()
 let _destroyed = false
 let _scanTimer = null
+let _scanErrors = new Map()
 
 export function startLan({ topic, onConn }) {
   _onConn   = onConn
@@ -101,6 +102,7 @@ function _scanSubnet() {
   if (_destroyed) return
   const subnets = _getLocalSubnets()
   console.error(ts(), '[lan] scanning subnets:', subnets.map(s => s.prefix + '.x').join(', ') || '(none found)')
+  _scanErrors = new Map()
   for (const { localIp, prefix } of subnets) {
     for (let i = 1; i <= 254; i++) {
       const ip = prefix + '.' + i
@@ -108,6 +110,11 @@ function _scanSubnet() {
       _tryConnect(ip)
     }
   }
+  setTimeout(() => {
+    if (_destroyed || _scanErrors.size === 0) return
+    const summary = Array.from(_scanErrors.entries()).map(([k, v]) => `${k}:${v}`).join(', ')
+    console.error(ts(), '[lan] scan errors:', summary)
+  }, 2000)
   _scanTimer = setTimeout(_scanSubnet, 15000)
 }
 
@@ -126,7 +133,10 @@ function _tryConnect(ip) {
     _onConn(sock, true)  // client side = initiator
   })
   sock.on('timeout', () => { try { sock.destroy() } catch {} })
-  sock.on('error', () => {})
+  sock.on('error', (err) => {
+    const code = err?.code || err?.message || 'unknown'
+    _scanErrors.set(code, (_scanErrors.get(code) || 0) + 1)
+  })
 }
 
 export function lanPeerCount() { return _peers.size }
