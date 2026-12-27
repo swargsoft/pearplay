@@ -140,13 +140,17 @@ jobs:
           OUTDIR="../../dist-artifacts"
           mkdir -p "$OUTDIR"
 
+          echo "--- out/make tree ---"
+          find out/make -type f | sort
+
           find out/make -name "*.dmg" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.dmg"
           done
           find out/make -name "*.zip" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.zip"
           done
-          find out/make -name "*Setup*.exe" | while read f; do
+          # Squirrel on Windows produces *Setup.exe — match any .exe
+          find out/make -name "*.exe" | while read f; do
             cp "$f" "$OUTDIR/pearplay.${{ matrix.platform }}.${VERSION}.exe"
           done
 
