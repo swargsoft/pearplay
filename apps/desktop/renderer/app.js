@@ -325,8 +325,8 @@ async function refreshLibrary() {
   if (!files.length) { list.innerHTML = '<p class="text-xs text-subtle py-2">No files yet — upload an MP3</p>'; $('player-bar').classList.add('hidden'); return }
   $('player-bar').classList.remove('hidden')
   list.innerHTML = files.map(f => `
-    <div class="flex items-center gap-3 py-2.5 border-b border-border last:border-0">
-      <div id="track-icon-${CSS.escape(f.name)}" data-name="${f.name.replace(/"/g,'&quot;')}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
+    <div class="track-row flex items-center gap-3 py-2.5 border-b border-border last:border-0 group" data-name="${f.name.replace(/"/g,'&quot;')}">
+      <div id="track-icon-${CSS.escape(f.name)}" data-name="${f.name.replace(/"/g,'&quot;')}" class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0 cursor-pointer relative">
         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       </div>
       <div class="flex-1 min-w-0">
@@ -339,6 +339,11 @@ async function refreshLibrary() {
       </div>
     </div>
   `).join('')
+
+  // attach click handlers to track icon buttons
+  list.querySelectorAll('.track-row').forEach(row => {
+    row.querySelector('[id^="track-icon-"]').onclick = () => playOrPauseTrack(row.dataset.name)
+  })
 
   if (!isHost && !_loadingInProgress) {
     const newFiles = files.filter(f => !bufferMap.has(f.url))
@@ -376,14 +381,62 @@ function updateLibraryIcons() {
     const name = el.dataset.name
     const isPlaying = name === currentAudioKey && !!sourceNode
     const isCurrent = name === currentAudioKey && !sourceNode && playbackOffset > 0
+
+    // base state (shown when not hovering)
+    let baseHtml
     if (isPlaying) {
-      el.innerHTML = `<div class="playing-bars"><span></span><span></span><span></span></div>`
+      baseHtml = `<div class="playing-bars"><span></span><span></span><span></span></div>`
     } else if (isCurrent) {
-      el.innerHTML = `<div class="paused-bars"><span></span><span></span><span></span></div>`
+      baseHtml = `<div class="paused-bars"><span></span><span></span><span></span></div>`
     } else {
-      el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`
+      baseHtml = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" style="color:#818cf8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`
     }
+
+    // hover overlay — pause if playing, play otherwise
+    const hoverIcon = isPlaying
+      ? `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="14" y="4" width="4" height="16"/><rect x="6" y="4" width="4" height="16"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>`
+
+    el.innerHTML = `
+      <span class="group-hover:hidden">${baseHtml}</span>
+      <span class="hidden group-hover:flex items-center justify-center w-full h-full">${hoverIcon}</span>
+    `
   })
+}
+
+async function playOrPauseTrack(name) {
+  await audioCtx.resume()
+  // if this track is already playing — pause it
+  if (name === currentAudioKey && sourceNode) {
+    const stopDelayMs = 300
+    stopSource(delayMsToAudioTime(stopDelayMs))
+    $('now-playing').textContent = name
+    $('player-status').textContent = 'Paused'
+    updatePlayPauseBtn()
+    await send('schedulePause', { delayMs: stopDelayMs })
+    return
+  }
+  // find or build queue entry for this track
+  const url = libraryMap.get(name)
+  if (!url) return
+  // move clicked track to front of queue
+  const existing = queue.findIndex(t => t.audioKey === name)
+  if (existing > 0) { queue.unshift(queue.splice(existing, 1)[0]) }
+  else if (existing === -1) { queue.unshift({ audioKey: name, name, url }) }
+  // stop current if any
+  if (sourceNode) stopSource(delayMsToAudioTime(0))
+  playbackOffset = 0
+  currentAudioKey = name
+  const playDelayMs = 500
+  try {
+    const buffer = await loadBuffer(url)
+    startSource(buffer, delayMsToAudioTime(playDelayMs), 0)
+    $('now-playing').textContent = name
+    $('player-status').textContent = 'Synced playback'
+    updatePlayPauseBtn()
+    updateQueueBtns()
+  } catch (e) { console.error('[play] failed:', e.message) }
+  await send('schedulePlay', { audioKey: name, delayMs: playDelayMs, position: 0 })
 }
 
 function _checkAndSignalReady() {
@@ -504,13 +557,19 @@ function updateQueueBtns() {
   $('next-btn').disabled = !has
 }
 
-$('shuffle-btn').onclick = () => {
+$('shuffle-btn').onclick = async () => {
+  if (!queue.length) {
+    // build queue from library first
+    for (const [name, url] of libraryMap) queue.push({ audioKey: name, name, url })
+  }
   for (let i = queue.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [queue[i], queue[j]] = [queue[j], queue[i]]
   }
   setStatus('Queue shuffled')
   updateQueueBtns()
+  // auto-start first track
+  if (queue.length) await playOrPauseTrack(queue[0].audioKey)
 }
 
 $('play-all-btn').onclick = async () => {
@@ -519,9 +578,39 @@ $('play-all-btn').onclick = async () => {
     await send('appendToQueue', { audioKey: name, name })
     queue.push({ audioKey: name, name, url })
   }
-  updatePlayPauseBtn()
   updateQueueBtns()
   setStatus('All tracks queued')
+  // auto-start first track
+  if (queue.length) await playOrPauseTrack(queue[0].audioKey)
+}
+
+// ─── Progress bar seek ───────────────────────────────────────────────────────
+
+$('prog-track').onclick = async (e) => {
+  if (!currentAudioKey) return
+  const url = libraryMap.get(currentAudioKey)
+  if (!url) return
+  const buf = bufferMap.get(url)
+  if (!buf) return
+  const rect = e.currentTarget.getBoundingClientRect()
+  const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+  const seekPos = fraction * buf.duration
+  await audioCtx.resume()
+  const wasPlaying = !!sourceNode
+  if (sourceNode) stopSource(delayMsToAudioTime(0))
+  playbackOffset = seekPos
+  if (wasPlaying) {
+    const playDelayMs = 300
+    const buffer = await loadBuffer(url)
+    startSource(buffer, delayMsToAudioTime(playDelayMs), seekPos)
+    $('player-status').textContent = 'Synced playback'
+    updatePlayPauseBtn()
+    await send('schedulePlay', { audioKey: currentAudioKey, delayMs: playDelayMs, position: seekPos })
+  } else {
+    $('progress-bar').style.width = (fraction * 100) + '%'
+    $('pos-current').textContent = fmtTime(seekPos)
+    updatePlayPauseBtn()
+  }
 }
 
 // ─── Sync heartbeat (host only) ──────────────────────────────────────────────
