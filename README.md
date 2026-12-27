@@ -20,13 +20,13 @@
 
 ## Download
 
-**Current version: v0.1.8**
+**Current version: v0.1.9**
 
 | Platform | Download |
 |---|---|
-| 🍎 **macOS** (Apple Silicon / M-series) | [pearplay.mac-arm64.0.1.8.dmg](https://github.com/swargsoft/pearplay/releases/download/v0.1.8/pearplay.mac-arm64.0.1.8.dmg) |
-| 🪟 **Windows** (64-bit) | [pearplay.windows.0.1.8.exe](https://github.com/swargsoft/pearplay/releases/download/v0.1.8/pearplay.windows.0.1.8.exe) |
-| 🐧 **Linux** (64-bit) | [pearplay.linux.0.1.8.zip](https://github.com/swargsoft/pearplay/releases/download/v0.1.8/pearplay.linux.0.1.8.zip) |
+| 🍎 **macOS** (Apple Silicon / M-series) | [pearplay.mac-arm64.0.1.9.dmg](https://github.com/swargsoft/pearplay/releases/download/v0.1.9/pearplay.mac-arm64.0.1.9.dmg) |
+| 🪟 **Windows** (64-bit) | [pearplay.windows.0.1.9.exe](https://github.com/swargsoft/pearplay/releases/download/v0.1.9/pearplay.windows.0.1.9.exe) |
+| 🐧 **Linux** (64-bit) | [pearplay.linux.0.1.9.zip](https://github.com/swargsoft/pearplay/releases/download/v0.1.9/pearplay.linux.0.1.9.zip) |
 
 All releases are listed on the [Releases page](https://github.com/swargsoft/pearplay/releases).
 
