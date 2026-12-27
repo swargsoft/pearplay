@@ -19,6 +19,8 @@
     "autobase": "^7.28.2",
     "b4a": "^1.9.0",
     "bare-os": "^3.9.3",
+    "bare-tcp": "*",
+    "udx-native": "*",
     "bare-path": "^3.1.2",
     "ble-swarm": "^2.4.0",
     "corestore": "^7.12.6",

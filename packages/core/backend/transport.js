@@ -1,46 +1,42 @@
 import Hyperswarm from 'hyperswarm'
 import BluetoothSwarm from 'ble-swarm'
+import { startLan, destroyLan, lanPeerCount } from './lan.js'
 
 const ts = () => { const d = new Date(); return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}:${d.getSeconds().toString().padStart(2,'0')}.${d.getMilliseconds().toString().padStart(3,'0')}` }
 
-let bt = null
-let sw = null
-let _onConn = null
-let _mode = 'internet'
+let bt       = null
+let sw       = null
+let _onConn  = null
+let _mode    = 'internet'
 
 export function initTransport({ keyPair, topic, onConn, mode = 'internet' }) {
   _onConn = onConn
-  _mode = mode
+  _mode   = mode
 
   bt = new BluetoothSwarm({ keyPair, topic, online: false })
   bt.on('connection', (conn) => _onConn(conn, 'ble'))
 
-  if (mode === 'internet' || mode === 'lan') {
-    const bootstrap = mode === 'lan' ? [] : undefined
-    sw = new Hyperswarm({ keyPair, bootstrap })
-    console.error(ts(), '[transport] hyperswarm created, mode:', mode, mode === 'lan' ? '(bootstrap:[] mDNS only)' : '(DHT)')
-
+  if (mode === 'internet') {
+    sw = new Hyperswarm({ keyPair })
+    sw.join(topic)
     sw.on('connection', (conn, info) => {
-      console.error(ts(), '[transport] peer connected via', mode,
-        '| remote:', info?.remotePublicKey?.toString('hex').slice(0, 8),
-        '| total peers:', sw.connections.size)
+      console.error(ts(), '[transport] internet peer connected, remote:', info?.remotePublicKey?.toString('hex').slice(0, 8), 'peers:', sw.connections.size)
       conn.on('error', (e) => console.error(ts(), '[transport] conn error:', e.message))
       conn.on('close', () => console.error(ts(), '[transport] conn closed, peers now:', sw.connections.size))
-      _onConn(conn, mode)
+      _onConn(conn, 'internet')
     })
-
     sw.on('error', (e) => console.error(ts(), '[transport] swarm error:', e.message))
+    console.error(ts(), '[transport] mode: internet (DHT)')
 
-    const discovery = sw.join(topic)
-    console.error(ts(), '[transport] joined topic:', topic.toString('hex').slice(0, 16) + '…')
-
-    discovery.flushed().then(() => {
-      console.error(ts(), '[transport] discovery flushed — mDNS announced, peers on LAN should find us now')
-    }).catch(e => console.error(ts(), '[transport] discovery flush error:', e.message))
-
-    sw.flush().then(() => {
-      console.error(ts(), '[transport] swarm flush done — initial peer lookup complete, connections:', sw.connections.size)
-    }).catch(e => console.error(ts(), '[transport] swarm flush error:', e.message))
+  } else if (mode === 'lan') {
+    console.error(ts(), '[transport] mode: lan (UDP broadcast + TCP)')
+    startLan({
+      topic,
+      onConn: (conn) => {
+        console.error(ts(), '[transport] lan conn handed to roomApi')
+        _onConn(conn, 'lan')
+      }
+    })
 
   } else {
     console.error(ts(), '[transport] mode: ble only')
@@ -63,17 +59,17 @@ export async function suspend() {
 
 export async function resume({ keyPair, topic }) {
   await bt?.resume()
-  if (!sw && _mode !== 'ble') {
-    const bootstrap = _mode === 'lan' ? [] : undefined
-    sw = new Hyperswarm({ keyPair, bootstrap })
+  if (!sw && _mode === 'internet') {
+    sw = new Hyperswarm({ keyPair })
     sw.join(topic)
-    sw.on('connection', (conn) => _onConn(conn, _mode))
+    sw.on('connection', (conn) => _onConn(conn, 'internet'))
   }
 }
 
 export async function destroy() {
   await bt?.destroy()
   await sw?.destroy()
+  if (_mode === 'lan') await destroyLan()
   bt = null
   sw = null
 }
@@ -82,6 +78,6 @@ export function status() {
   return {
     mode: _mode,
     ble: bt ? { state: bt.state, peers: bt.peers.size, supported: bt.supported } : null,
-    hyperswarm: sw ? { peers: sw.connections.size } : null
+    hyperswarm: sw ? { peers: sw.connections.size } : (_mode === 'lan' ? { peers: lanPeerCount() } : null)
   }
 }
