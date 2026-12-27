@@ -34,14 +34,18 @@ All releases are listed on the [Releases page](https://github.com/swargsoft/pear
 
 PearPlay is not yet code-signed by Apple or Microsoft, so your OS may show a warning the first time you open it.
 
-**macOS** — if you see *"cannot be opened because the developer cannot be verified"*:
+**macOS** — if you see *"cannot be opened because the developer cannot be verified"* or *"PearPlay is damaged and can't be opened"*:
 
+- First drag **PearPlay** from the DMG into your **Applications** folder.
 - Right-click the app → **Open** → **Open anyway**
-- Or run in Terminal:
+- Or, if it still says it's damaged, clear the download quarantine flag in Terminal:
 
   ```bash
-  xattr -rd com.apple.quarantine /Applications/PearPlay.app
+  xattr -cr /Applications/PearPlay.app
+  open /Applications/PearPlay.app
   ```
+
+  If you're running it straight from Downloads first, run `xattr -cr ~/Downloads/PearPlay.app` instead.
 
 **Windows** — if SmartScreen appears, click **More info** → **Run anyway**.
 

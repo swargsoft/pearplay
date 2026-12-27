@@ -205,10 +205,11 @@ jobs:
             | Windows | `pearplay.windows.*.exe` |
             | Linux | `pearplay.linux.*.zip` |
 
-            > **macOS unsigned notice** — if you see "cannot be opened because the developer cannot be verified":
+            > **macOS unsigned notice** — if you see "cannot be opened because the developer cannot be verified"
+            > or "PearPlay is damaged and can't be opened":
             > right-click the app → Open → Open anyway, or run:
             > ```
-            > xattr -rd com.apple.quarantine /Applications/PearPlay.app
+            > xattr -cr /Applications/PearPlay.app
             > ```
             >
             > **Windows unsigned notice** — if SmartScreen appears, click "More info" → "Run anyway"
