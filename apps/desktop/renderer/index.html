@@ -139,26 +139,40 @@
       <!-- Room actions (shown after mode selected) -->
       <div id="room-actions" class="hidden bg-card border border-border rounded-2xl p-4 fade-in">
         <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest mb-3">Room</p>
-        <div class="flex gap-2 mb-2">
-          <input id="topic-input" type="text" placeholder="Paste room topic to join…"
-            class="flex-1 bg-surface border border-border rounded-xl px-3 py-2.5 text-sm placeholder-zinc-600
-                   focus:outline-none focus:border-indigo-500 transition-colors min-w-0" />
-          <button id="join-btn" disabled
-            class="px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
-                   disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-            Join
-          </button>
+
+        <!-- Internet / BLE actions -->
+        <div id="room-actions-topic">
+          <div class="flex gap-2 mb-2">
+            <input id="topic-input" type="text" placeholder="Paste room topic to join…"
+              class="flex-1 bg-surface border border-border rounded-xl px-3 py-2.5 text-sm placeholder-zinc-600
+                     focus:outline-none focus:border-indigo-500 transition-colors min-w-0" />
+            <button id="join-btn" disabled
+              class="px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
+                     disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
+              Join
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <button id="scan-btn" disabled
+              class="flex items-center gap-1.5 flex-1 justify-center px-3 py-2 rounded-xl text-sm border border-border hover:border-indigo-500 hover:text-indigo-400
+                     disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              <i data-lucide="scan" class="w-4 h-4"></i> Scan QR
+            </button>
+            <button id="create-btn" disabled
+              class="flex-1 px-4 py-2 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
+                     disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
+              Create Room
+            </button>
+          </div>
         </div>
-        <div class="flex gap-2">
-          <button id="scan-btn" disabled
-            class="flex items-center gap-1.5 flex-1 justify-center px-3 py-2 rounded-xl text-sm border border-border hover:border-indigo-500 hover:text-indigo-400
-                   disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-            <i data-lucide="scan" class="w-4 h-4"></i> Scan QR
-          </button>
-          <button id="create-btn" disabled
-            class="flex-1 px-4 py-2 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
-                   disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap">
-            Create Room
+
+        <!-- LAN action — no topic needed, auto-discover -->
+        <div id="room-actions-lan" class="hidden">
+          <p class="text-xs text-zinc-500 mb-3">All devices on the same WiFi will auto-discover each other. Just tap Start.</p>
+          <button id="lan-start-btn" disabled
+            class="w-full py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500
+                   disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed transition-colors">
+            Start
           </button>
         </div>
       </div>

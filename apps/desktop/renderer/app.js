@@ -143,6 +143,7 @@ function onWorkerReady(origin) {
   $('join-btn').disabled = false
   $('create-btn').disabled = false
   $('scan-btn').disabled = false
+  $('lan-start-btn').disabled = false
   pollStatus()
 }
 
@@ -161,10 +162,27 @@ document.querySelectorAll('.mode-card').forEach(card => {
     if (firstPick) $('room-actions').classList.remove('hidden')
     const modeLabel = { internet: 'Internet', lan: 'LAN / Hotspot', ble: 'Bluetooth (BLE)' }[selectedMode]
     $('header-subtitle').textContent = modeLabel
+    // show the right action panel
+    if (selectedMode === 'lan') {
+      $('room-actions-topic').classList.add('hidden')
+      $('room-actions-lan').classList.remove('hidden')
+    } else {
+      $('room-actions-topic').classList.remove('hidden')
+      $('room-actions-lan').classList.add('hidden')
+    }
   }
 })
 
 // ─── Room ─────────────────────────────────────────────────────────────────────
+
+// LAN: fixed well-known topic — all devices on same WiFi share it automatically
+const LAN_TOPIC = 'pearplay-lan-v1-' + '0'.repeat(48)
+
+$('lan-start-btn').onclick = async () => {
+  await audioCtx.resume()
+  isHost = true  // in LAN everyone is equal, but we set host so NTP/play works
+  await joinRoom(LAN_TOPIC)
+}
 
 $('create-btn').onclick = async () => {
   await audioCtx.resume()
