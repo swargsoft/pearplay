@@ -13,8 +13,10 @@ export async function initTransport({ keyPair, topic, onConn, mode = 'internet' 
   _onConn = onConn
   _mode   = mode
 
-  bt = new BluetoothSwarm({ keyPair, topic, online: false })
-  bt.on('connection', (conn) => _onConn(conn, 'ble'))
+  if (mode !== 'lan') {
+    bt = new BluetoothSwarm({ keyPair, topic, online: false })
+    bt.on('connection', (conn) => _onConn(conn, 'ble'))
+  }
 
   if (mode === 'internet') {
     sw = new Hyperswarm({ keyPair })
