@@ -302,16 +302,40 @@ async function joinRoom(topic) {
 $('add-music-btn').onclick = () => $('file-input').click()
 
 $('file-input').onchange = async () => {
-  const file = $('file-input').files[0]
-  if (!file) return
-  $('upload-status').textContent = 'Uploading…'
-  const buf = await file.arrayBuffer()
-  const { name } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
+  const files = Array.from($('file-input').files)
+  if (!files.length) return
+
+  const valid = []
+  const skipped = []
+
+  for (const file of files) {
+    // zero-byte check
+    if (file.size === 0) { skipped.push(file.name + ' (empty)'); continue }
+    // MP3 magic bytes: ID3 (49 44 33) or MPEG sync (FF FB / FF F3 / FF F2)
+    const header = await file.slice(0, 3).arrayBuffer()
+    const bytes = new Uint8Array(header)
+    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33
+    const isMpeg = bytes[0] === 0xFF && (bytes[1] === 0xFB || bytes[1] === 0xF3 || bytes[1] === 0xF2)
+    if (!isId3 && !isMpeg) { skipped.push(file.name + ' (not MP3)'); continue }
+    valid.push(file)
+  }
+
+  if (skipped.length) {
+    $('upload-status').textContent = `Skipped: ${skipped.join(', ')}`
+    setTimeout(() => { $('upload-status').textContent = '' }, 4000)
+  }
+  if (!valid.length) { $('file-input').value = ''; return }
+
+  $('upload-status').textContent = `Uploading ${valid.length} file${valid.length > 1 ? 's' : ''}…`
+  for (const file of valid) {
+    const buf = await file.arrayBuffer()
+    const { name } = await send('addAudioFile', { name: file.name, buf: Array.from(new Uint8Array(buf)) })
+    await refreshLibrary()
+    await send('appendToQueue', { audioKey: name, name })
+    queue.push({ audioKey: name, name, url: libraryMap.get(name) })
+  }
   $('upload-status').textContent = ''
   $('file-input').value = ''
-  await refreshLibrary()
-  await send('appendToQueue', { audioKey: name, name })
-  queue.push({ audioKey: name, name, url: libraryMap.get(name) })
   updatePlayPauseBtn()
   updateQueueBtns()
 }
