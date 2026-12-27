@@ -49,9 +49,6 @@ jobs:
           - os: macos-latest   # Apple Silicon (M-chip)
             platform: mac-arm64
             arch: arm64
-          - os: macos-13       # Intel
-            platform: mac-x64
-            arch: x64
           - os: windows-latest
             platform: windows
             arch: x64
@@ -163,24 +160,24 @@ jobs:
           path: dist-artifacts/
           if-no-files-found: warn
 
+      # Upload directly to the GitHub Release as soon as this platform finishes
+      - name: Upload to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-artifacts/**/*
+          fail_on_unmatched_files: false
+
   release:
     needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
+    if: always() && startsWith(github.ref, 'refs/tags/')
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist-artifacts
-          merge-multiple: true
-
-      - name: List artifacts
-        run: ls -lhR dist-artifacts/
-
-      - name: Create GitHub Release
+      # Update release body/notes once all builds are done
+      - name: Update Release notes
         uses: softprops/action-gh-release@v2
         with:
           name: PearPlay ${{ github.ref_name }}
@@ -193,7 +190,6 @@ jobs:
             | Platform | File |
             |----------|------|
             | macOS (Apple Silicon) | `pearplay.mac-arm64.*.dmg` |
-            | macOS (Intel) | `pearplay.mac-x64.*.dmg` |
             | Windows | `pearplay.windows.*.exe` |
             | Linux | `pearplay.linux.*.zip` |
 
@@ -204,4 +200,3 @@ jobs:
             > ```
             >
             > **Windows unsigned notice** — if SmartScreen appears, click "More info" → "Run anyway"
-          files: dist-artifacts/**/*
