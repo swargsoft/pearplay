@@ -129,6 +129,26 @@ function getWorker(specifier) {
 ipcMain.handle('pear:startWorker', (_, specifier) => { getWorker(specifier); return true })
 
 app.whenReady().then(async () => {
+  // ── macOS firewall: allow the bare sidecar binary to accept connections ──
+  // bare-sidecar spawns the worker process that does all TCP/UDP networking.
+  // Without this, macOS silently blocks LAN connections in packaged builds.
+  if (process.platform === 'darwin' && app.isPackaged) {
+    try {
+      const { execFile } = require('child_process')
+      const bareBin = path.join(
+        __dirname, '..', 'node_modules', 'bare-sidecar',
+        'prebuilds', `darwin-${process.arch}`, 'bare'
+      )
+      if (fs.existsSync(bareBin)) {
+        execFile('/usr/libexec/ApplicationFirewall/socketfilterfw',
+          ['--add', bareBin, '--unblockapp', bareBin],
+          (err) => { if (err) console.error('[firewall] socketfilterfw error:', err.message) }
+        )
+        console.log('[firewall] added bare sidecar to firewall allowlist:', bareBin)
+      }
+    } catch (e) { console.error('[firewall] setup failed:', e.message) }
+  }
+
   const iconPath = path.join(__dirname, '../assets/icon.png')
 
   // App / dock icon (macOS dock; Windows/Linux taskbar via BrowserWindow icon)
