@@ -74,7 +74,7 @@ export async function joinRoom({ topic, mode = 'internet' }) {
       onConn: (rawSock, isInitiator) => {
         console.error(ts(), '[roomApi] lan conn received, initiator:', isInitiator)
         const noiseStream = new NoiseSecretStream(isInitiator, rawSock, { keyPair })
-        noiseStream.on('error', () => {})
+        noiseStream.on('error', (e) => console.error(ts(), '[roomApi] lan noise error:', e.message))
         store.replicate(noiseStream)
         _setupProtomux(noiseStream)
       }

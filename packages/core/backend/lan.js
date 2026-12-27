@@ -69,18 +69,25 @@ export function startLan({ topic, onConn }) {
 }
 
 function _readHandshake(sock, cb) {
-  let buf = ''
-  const ondata = (chunk) => {
-    buf += chunk.toString()
-    const nl = buf.indexOf('\n')
-    if (nl === -1) return
+  let pending = null
+  const finish = (err, topic) => {
     sock.removeListener('data', ondata)
     sock.removeListener('error', onerr)
-    const line = buf.slice(0, nl).trim()
-    if (!line.startsWith('PEARPLAY:')) return cb(new Error('bad prefix'))
-    cb(null, line.slice('PEARPLAY:'.length))
+    cb(err, topic)
   }
-  const onerr = (e) => cb(e)
+  const ondata = (chunk) => {
+    const buf = pending ? Buffer.concat([pending, chunk]) : Buffer.from(chunk)
+    const nl = buf.indexOf(0x0a) // '\n'
+    if (nl === -1) { pending = buf; return }
+    const line = buf.subarray(0, nl).toString().trim()
+    const rest = buf.subarray(nl + 1)
+    // The initiator may pipeline the Noise handshake into the same TCP packet
+    // as the handshake line. Push those bytes back so NoiseSecretStream sees them.
+    if (rest.length > 0) sock.unshift(rest)
+    if (!line.startsWith('PEARPLAY:')) return finish(new Error('bad prefix'))
+    finish(null, line.slice('PEARPLAY:'.length))
+  }
+  const onerr = (e) => finish(e)
   sock.on('data', ondata)
   sock.on('error', onerr)
 }

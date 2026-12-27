@@ -1,57 +1,15 @@
 const fs = require('fs')
 const path = require('path')
-const { execSync } = require('child_process')
 const { version } = require('./package.json')
+const { copyProdDeps } = require('./scripts/copy-prod-deps')
 
 // ── copyHoistedDeps ───────────────────────────────────────────────────────────
 // electron-forge only packages apps/desktop. In a monorepo all prod deps are
 // hoisted to the root node_modules and are invisible to the packaged app.
-// This hook copies every missing dep (and its transitive closure) into the
-// build path's node_modules before the app is zipped/signed.
+// Copy the production dependency closure into the packaged app, trimming
+// native prebuilds for other platforms/arches.
 function copyHoistedDeps({ buildPath }) {
-  const rootModules = path.resolve(__dirname, '../../node_modules')
-  const destModules = path.join(buildPath, 'node_modules')
-  fs.mkdirSync(destModules, { recursive: true })
-
-  // BFS over all deps starting from apps/desktop/package.json
-  const visited = new Set()
-  const queue = [path.resolve(__dirname)]
-
-  while (queue.length) {
-    const pkgDir = queue.shift()
-    const pkgJson = path.join(pkgDir, 'package.json')
-    if (!fs.existsSync(pkgJson)) continue
-    const pkg = JSON.parse(fs.readFileSync(pkgJson, 'utf8'))
-    const deps = Object.keys(pkg.dependencies || {})
-
-    for (const dep of deps) {
-      if (visited.has(dep)) continue
-      visited.add(dep)
-
-      const destDep = path.join(destModules, dep)
-      if (fs.existsSync(destDep)) {
-        // already there — still recurse into it
-        queue.push(destDep)
-        continue
-      }
-
-      // find it: local node_modules first, then root
-      const localSrc = path.join(pkgDir, 'node_modules', dep)
-      const rootSrc  = path.join(rootModules, dep)
-      const src = fs.existsSync(localSrc) ? localSrc
-                : fs.existsSync(rootSrc)  ? rootSrc
-                : null
-
-      if (!src) { console.warn(`[copyHoistedDeps] cannot find ${dep}`); continue }
-
-      // handle scoped packages (@scope/name)
-      const destParent = path.dirname(destDep)
-      fs.mkdirSync(destParent, { recursive: true })
-      execSync(`cp -R "${src}" "${destDep}"`)
-      console.log(`[copyHoistedDeps] copied ${dep}`)
-      queue.push(destDep)
-    }
-  }
+  copyProdDeps(buildPath)
 }
 
 // ── nameBackEnd ───────────────────────────────────────────────────────────────
