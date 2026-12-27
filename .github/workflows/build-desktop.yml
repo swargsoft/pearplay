@@ -61,6 +61,10 @@ jobs:
 
     runs-on: ${{ matrix.os }}
 
+    env:
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -80,9 +84,7 @@ jobs:
       # ── macOS signing: import cert into keychain ──────────────────────────
       # Remove this step if APPLE_CERTIFICATE secret is not set yet
       - name: Import Apple certificate
-        if: |
-          runner.os == 'macOS' &&
-          secrets.APPLE_CERTIFICATE != ''
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -105,9 +107,7 @@ jobs:
       # ── Windows signing: decode .pfx to disk ─────────────────────────────
       # Remove this step if WINDOWS_CERTIFICATE secret is not set yet
       - name: Decode Windows certificate
-        if: |
-          runner.os == 'Windows' &&
-          secrets.WINDOWS_CERTIFICATE != ''
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
