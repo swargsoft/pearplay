@@ -9,7 +9,7 @@ let sw       = null
 let _onConn  = null
 let _mode    = 'internet'
 
-export function initTransport({ keyPair, topic, onConn, mode = 'internet' }) {
+export async function initTransport({ keyPair, topic, onConn, mode = 'internet' }) {
   _onConn = onConn
   _mode   = mode
 
@@ -29,8 +29,8 @@ export function initTransport({ keyPair, topic, onConn, mode = 'internet' }) {
     console.error(ts(), '[transport] mode: internet (DHT)')
 
   } else if (mode === 'lan') {
-    console.error(ts(), '[transport] mode: lan (UDP broadcast + TCP)')
-    startLan({
+    console.error(ts(), '[transport] mode: lan (UDP broadcast + bare-tcp)')
+    await startLan({
       topic,
       onConn: (conn) => {
         console.error(ts(), '[transport] lan conn handed to roomApi')

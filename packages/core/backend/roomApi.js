@@ -70,7 +70,7 @@ export async function joinRoom({ topic, mode = 'internet' }) {
   })
   await base.ready()
 
-  initTransport({
+  await initTransport({
     keyPair,
     topic: roomTopic,
     mode,
