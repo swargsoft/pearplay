@@ -3,42 +3,61 @@
 <head>
   <meta charset="UTF-8" />
   <title>PearPlay</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="./tailwind.js"></script>
   <script>
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           colors: {
-            surface: '#0c0c0e',
-            card:    '#18181b',
-            border:  '#27272a',
-            muted:   '#3f3f46',
-            subtle:  '#71717a',
+            surface: 'var(--c-surface)',
+            card:    'var(--c-card)',
+            border:  'var(--c-border)',
+            muted:   'var(--c-muted)',
+            subtle:  'var(--c-subtle)',
           }
         }
       }
     }
   </script>
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js"></script>
-  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="./icons.js"></script>
+  <script src="./qrcode.min.js"></script>
+  <script src="./jsQR.js"></script>
   <style>
+    :root {
+      --c-surface: #0c0c0e;
+      --c-card:    #18181b;
+      --c-border:  #27272a;
+      --c-muted:   #3f3f46;
+      --c-subtle:  #71717a;
+      --c-text:    #fafafa;
+      --c-text2:   #a1a1aa;
+    }
+    :root.light {
+      --c-surface: #f4f4f5;
+      --c-card:    #ffffff;
+      --c-border:  #e4e4e7;
+      --c-muted:   #d4d4d8;
+      --c-subtle:  #71717a;
+      --c-text:    #09090b;
+      --c-text2:   #52525b;
+    }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif; color: var(--c-text); }
     ::-webkit-scrollbar { width: 4px; }
-    ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 99px; }
+    ::-webkit-scrollbar-thumb { background: var(--c-muted); border-radius: 99px; }
 
-    .prog-track { position:relative;height:4px;background:#27272a;border-radius:99px;cursor:pointer; }
+    .prog-track { position:relative;height:4px;background:var(--c-border);border-radius:99px;cursor:pointer; }
     .prog-fill  { height:4px;background:linear-gradient(90deg,#6366f1,#a78bfa);border-radius:99px;pointer-events:none;transition:width .25s linear; }
 
-    .dl-track { height:2px;background:#27272a;border-radius:99px;margin-top:4px; }
+    .dl-track { height:2px;background:var(--c-border);border-radius:99px;margin-top:4px; }
     .dl-fill  { height:2px;background:#f59e0b;border-radius:99px;transition:width .3s ease; }
 
-    .spin { width:16px;height:16px;border:2px solid #3f3f46;border-top-color:#6366f1;border-radius:50%;animation:rot .7s linear infinite;flex-shrink:0 }
+    .spin { width:16px;height:16px;border:2px solid var(--c-muted);border-top-color:#6366f1;border-radius:50%;animation:rot .7s linear infinite;flex-shrink:0 }
     @keyframes rot { to { transform:rotate(360deg) } }
 
-    .ctrl { display:flex;align-items:center;justify-content:center;border-radius:50%;transition:background .15s,transform .1s;cursor:pointer;border:none;background:transparent;color:#a1a1aa }
-    .ctrl:hover { background:#27272a;color:#fafafa }
+    .ctrl { display:flex;align-items:center;justify-content:center;border-radius:50%;transition:background .15s,transform .1s;cursor:pointer;border:none;background:transparent;color:var(--c-subtle) }
+    .ctrl:hover { background:var(--c-border);color:var(--c-text) }
     .ctrl:active { transform:scale(.92) }
     .ctrl:disabled { opacity:.35;cursor:not-allowed }
     .ctrl-play { width:48px;height:48px;background:#6366f1 !important;color:#fff !important;border-radius:50% }
@@ -58,19 +77,32 @@
     .fade-in { animation:fi .2s ease both }
     @keyframes fi { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
 
-    .mode-card { border:2px solid #27272a;border-radius:1rem;padding:.875rem;cursor:pointer;transition:border-color .15s,background .15s;background:#18181b; }
-    .mode-card:hover { border-color:#4f46e5;background:#1c1c22 }
-    .mode-card.selected { border-color:#6366f1;background:#1c1c22 }
+    .mode-card { border:2px solid var(--c-border);border-radius:1rem;padding:.875rem;cursor:pointer;transition:border-color .15s,background .15s;background:var(--c-card); }
+    .mode-card:hover { border-color:#4f46e5; }
+    .mode-card.selected { border-color:#6366f1; }
+    .theme-btn { position:fixed;top:14px;right:16px;z-index:100;width:34px;height:34px;border-radius:50%;border:1px solid var(--c-border);background:var(--c-card);color:var(--c-subtle);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:color .15s,border-color .15s; }
+    .theme-btn:hover { color:var(--c-text);border-color:var(--c-muted); }
+
+    /* Light mode overrides for hardcoded zinc classes */
+    :root.light .bg-zinc-800, :root.light .bg-zinc-700 { background-color: var(--c-muted) !important; }
+    :root.light .text-zinc-100, :root.light .text-zinc-300, :root.light .text-zinc-400 { color: var(--c-text2) !important; }
+    :root.light .text-zinc-500, :root.light .text-zinc-600 { color: var(--c-subtle) !important; }
+    :root.light .bg-black\/70 { background-color: rgba(0,0,0,.5) !important; }
+    :root.light input { color: var(--c-text); }
+    :root.light input::placeholder { color: var(--c-subtle); }
   </style>
 </head>
-<body class="bg-surface text-zinc-100 min-h-screen">
+<body class="min-h-screen" id="body" style="background:var(--c-surface)">
+  <button class="theme-btn" id="theme-btn" title="Toggle theme">
+    <svg id="theme-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+  </button>
 
   <div class="max-w-xl mx-auto px-4 pt-6 pb-36 space-y-3">
 
     <!-- Header -->
     <div class="flex items-center gap-3 mb-5">
       <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center flex-shrink-0">
-        <i data-lucide="music-2" class="w-5 h-5 text-white"></i>
+        <svg data-lucide="music-2" class="w-5 h-5 text-white"></svg>
       </div>
       <div>
         <h1 class="text-lg font-semibold tracking-tight leading-none">PearPlay</h1>
@@ -91,14 +123,14 @@
           <div class="mode-card" data-mode="internet">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
-                <i data-lucide="globe" class="w-4 h-4 text-indigo-400"></i>
+                <svg data-lucide="globe" class="w-4 h-4 text-indigo-400"></svg>
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-sm font-medium">Internet</div>
                 <div class="text-xs text-subtle mt-0.5">Connect over the internet via DHT — works across any network</div>
               </div>
               <div id="check-internet" class="w-4 h-4 rounded-full bg-indigo-600 flex items-center justify-center flex-shrink-0 opacity-0">
-                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+                <svg data-lucide="check" class="w-3 h-3 text-white"></svg>
               </div>
             </div>
           </div>
@@ -106,14 +138,14 @@
           <div class="mode-card" data-mode="lan">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
-                <i data-lucide="network" class="w-4 h-4 text-emerald-400"></i>
+                <svg data-lucide="network" class="w-4 h-4 text-emerald-400"></svg>
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-sm font-medium">LAN / Hotspot</div>
                 <div class="text-xs text-subtle mt-0.5">Same WiFi or mobile hotspot — no internet required</div>
               </div>
               <div id="check-lan" class="w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center flex-shrink-0 opacity-0">
-                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+                <svg data-lucide="check" class="w-3 h-3 text-white"></svg>
               </div>
             </div>
           </div>
@@ -121,14 +153,14 @@
           <div class="mode-card" data-mode="ble">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-lg bg-zinc-800 flex items-center justify-center flex-shrink-0">
-                <i data-lucide="bluetooth" class="w-4 h-4 text-blue-400"></i>
+                <svg data-lucide="bluetooth" class="w-4 h-4 text-blue-400"></svg>
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-sm font-medium">Bluetooth (BLE)</div>
                 <div class="text-xs text-subtle mt-0.5">Nearby devices only — slowest, no WiFi needed</div>
               </div>
               <div id="check-ble" class="w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center flex-shrink-0 opacity-0">
-                <i data-lucide="check" class="w-3 h-3 text-white"></i>
+                <svg data-lucide="check" class="w-3 h-3 text-white"></svg>
               </div>
             </div>
           </div>
@@ -156,7 +188,7 @@
             <button id="scan-btn" disabled
               class="flex items-center gap-1.5 flex-1 justify-center px-3 py-2 rounded-xl text-sm border border-border hover:border-indigo-500 hover:text-indigo-400
                      disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-              <i data-lucide="scan" class="w-4 h-4"></i> Scan QR
+              <svg data-lucide="scan" class="w-4 h-4"></svg> Scan QR
             </button>
             <button id="create-btn" disabled
               class="flex-1 px-4 py-2 rounded-xl text-sm font-medium border border-border hover:border-indigo-500 hover:text-indigo-400
@@ -189,22 +221,22 @@
         <div class="ml-auto flex items-center gap-2">
           <button id="copy-btn"
             class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
-            <i data-lucide="copy" class="w-3.5 h-3.5"></i><span id="copy-label">Copy</span>
+            <svg data-lucide="copy" class="w-3.5 h-3.5"></svg><span id="copy-label">Copy</span>
           </button>
           <button id="qr-btn"
             class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border hover:border-indigo-500 hover:text-indigo-400 transition-colors">
-            <i data-lucide="qr-code" class="w-3.5 h-3.5"></i><span>QR</span>
+            <svg data-lucide="qr-code" class="w-3.5 h-3.5"></svg><span>QR</span>
           </button>
         </div>
       </div>
       <div class="flex items-center gap-4">
         <span id="peer-ble" class="hidden items-center gap-1.5 text-zinc-400 text-sm">
           <span id="ble-dot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
-          <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>
+          <svg data-lucide="bluetooth" class="w-3.5 h-3.5"></svg>
           <span id="ble-peers" class="font-semibold text-zinc-300">0</span>
         </span>
         <span id="peer-sw" class="hidden items-center gap-1.5 text-zinc-400 text-sm">
-          <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+          <svg data-lucide="wifi" class="w-3.5 h-3.5"></svg>
           <span id="sw-peers" class="font-semibold text-zinc-300">0</span>
         </span>
         <span class="ml-auto flex items-center gap-1.5">
@@ -220,13 +252,13 @@
         <p class="text-[10px] font-semibold text-subtle uppercase tracking-widest">Library</p>
         <div class="ml-auto flex items-center gap-1">
           <button id="shuffle-btn" title="Shuffle" class="ctrl w-7 h-7" style="color:#71717a">
-            <i data-lucide="shuffle" class="w-4 h-4"></i>
+            <svg data-lucide="shuffle" class="w-4 h-4"></svg>
           </button>
           <button id="play-all-btn" title="Play all" class="ctrl w-7 h-7" style="color:#71717a">
-            <i data-lucide="play" class="w-4 h-4"></i>
+            <svg data-lucide="play" class="w-4 h-4"></svg>
           </button>
           <button id="add-music-btn" title="Add music" class="ctrl w-7 h-7" style="color:#71717a">
-            <i data-lucide="plus" class="w-4 h-4"></i>
+            <svg data-lucide="plus" class="w-4 h-4"></svg>
           </button>
           <input type="file" id="file-input" accept="audio/*" class="hidden" />
         </div>
@@ -244,7 +276,7 @@
 
       <div class="flex items-center gap-3 mb-2.5">
         <div class="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center flex-shrink-0">
-          <i data-lucide="music" class="w-4 h-4 text-indigo-400"></i>
+          <svg data-lucide="music" class="w-4 h-4 text-indigo-400"></svg>
         </div>
         <div class="flex-1 min-w-0">
           <div id="now-playing" class="text-sm font-medium truncate text-zinc-300">Nothing playing</div>
@@ -263,14 +295,14 @@
 
       <div class="flex items-center justify-center gap-5">
         <button id="prev-btn" class="ctrl w-9 h-9" disabled>
-          <i data-lucide="skip-back" class="w-5 h-5"></i>
+          <svg data-lucide="skip-back" class="w-5 h-5"></svg>
         </button>
         <button id="playpause-btn" class="ctrl ctrl-play" disabled>
           <span class="spin hidden" id="pp-spinner"></span>
-          <i data-lucide="play" id="pp-icon" class="w-5 h-5"></i>
+          <svg data-lucide="play" id="pp-icon" class="w-5 h-5"></svg>
         </button>
         <button id="next-btn" class="ctrl w-9 h-9" disabled>
-          <i data-lucide="skip-forward" class="w-5 h-5"></i>
+          <svg data-lucide="skip-forward" class="w-5 h-5"></svg>
         </button>
       </div>
 
@@ -303,6 +335,19 @@
   </div>
 
   <script type="module" src="./app.js"></script>
-  <script>lucide.createIcons()</script>
+  <script>
+    lucide.createIcons()
+    const _themeBtn = document.getElementById('theme-btn')
+    const _themeIcon = document.getElementById('theme-icon')
+    const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+    const MOON = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
+    const saved = localStorage.getItem('pp-theme')
+    if (saved === 'light') { document.documentElement.classList.add('light'); _themeIcon.innerHTML = SUN }
+    _themeBtn.onclick = () => {
+      const isLight = document.documentElement.classList.toggle('light')
+      _themeIcon.innerHTML = isLight ? SUN : MOON
+      localStorage.setItem('pp-theme', isLight ? 'light' : 'dark')
+    }
+  </script>
 </body>
 </html>

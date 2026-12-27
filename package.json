@@ -14,7 +14,11 @@
     "build": "turbo run build"
   },
   "devDependencies": {
-    "turbo": "^2.9.16",
-    "prettier": "^3.8.3"
+    "prettier": "^3.8.3",
+    "turbo": "^2.9.16"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.3"
   }
 }
