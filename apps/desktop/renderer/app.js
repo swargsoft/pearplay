@@ -175,8 +175,8 @@ document.querySelectorAll('.mode-card').forEach(card => {
 
 // ─── Room ─────────────────────────────────────────────────────────────────────
 
-// LAN: fixed well-known topic — all devices on same WiFi share it automatically
-const LAN_TOPIC = 'pearplay-lan-v1-' + '0'.repeat(48)
+// LAN: fixed well-known topic — 64 hex chars (32 bytes)
+const LAN_TOPIC = 'pearplay1an000000000000000000000000000000000000000000000000000000'
 
 $('lan-start-btn').onclick = async () => {
   await audioCtx.resume()

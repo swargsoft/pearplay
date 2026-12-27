@@ -62,6 +62,25 @@ export async function ready({ storage }) {
 // ─── Room ────────────────────────────────────────────────────────────────────
 
 export async function joinRoom({ topic, mode = 'internet' }) {
+  console.error(ts(), '[roomApi] joinRoom start, mode:', mode)
+
+  if (mode === 'lan') {
+    // LAN: no DHT, no Autobase — just start TCP discovery and replicate corestore directly
+    const { startLan } = await import('./lan.js')
+    await startLan({
+      topic: 'pearplay-lan',
+      onConn: (conn) => {
+        console.error(ts(), '[roomApi] lan conn received')
+        store.replicate(conn)
+        conn.on('error', () => {})
+        _setupProtomux(conn)
+      }
+    })
+    console.error(ts(), '[roomApi] lan started')
+    await start()
+    return
+  }
+
   roomTopic = Buffer.isBuffer(topic) ? topic : Buffer.from(topic, 'hex')
 
   base = new Autobase(store, null, {
@@ -78,77 +97,71 @@ export async function joinRoom({ topic, mode = 'internet' }) {
       console.error(ts(), '[roomApi] onConn fired, transport:', transport)
       store.replicate(conn)
       conn.on('error', () => {})
-
-      const mux = Protomux.from(conn)
-      const ch = mux.createChannel({
-        protocol: 'pearplay/v1',
-        onopen () {
-          const hello = JSON.stringify({
-            coreKey: b4a.toString(blobs.core.key, 'hex'),
-            beeKey: b4a.toString(bee.core.key, 'hex')
-          })
-          this.messages[0].send(b4a.from(hello))
-          console.error(ts(), '[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
-          channels.add(this)
-        },
-        onclose () {
-          channels.delete(this)
-        },
-        messages: [
-          {
-            encoding: c.raw,
-            onmessage (raw, ch) {
-              try {
-                const msg = JSON.parse(b4a.toString(raw))
-                if (msg.beeKey && msg.coreKey) {
-                  console.error(ts(), '[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
-                  _openRemotePeer(msg).then(() => {
-                    if (_onUpdate) _onUpdate({ type: 'track-added' })
-                  }).catch(e => console.error(ts(), '[roomApi] openRemotePeer err:', e.message))
-                } else if (msg.type === 'ntp-ping') {
-                  // ntp-ping on data channel — ignore, handled on ntp channel
-                } else if (msg.type === 'ntp-pong') {
-                  // ntp-pong on data channel — ignore
-                } else if (msg.type === 'play' || msg.type === 'pause') {
-                  if (_onUpdate) _onUpdate(msg)
-                } else if (msg.type === 'peer-ready') {
-                  if (_onUpdate) _onUpdate({ type: 'peer-ready', beeKey: msg.beeKey })
-                }
-              } catch {}
-            }
-          }
-        ]
-      })
-      if (ch) ch.open()
-
-      // dedicated NTP channel — completely separate queue from data/replication
-      const ntpCh = mux.createChannel({
-        protocol: 'pearplay/ntp',
-        onopen () { ntpChannels.add(this) },
-        onclose () { ntpChannels.delete(this) },
-        messages: [{
-          encoding: c.raw,
-          onmessage (raw, ntpCh) {
-            try {
-              const msg = JSON.parse(b4a.toString(raw))
-              if (msg.type === 'ntp-ping') {
-                const t1 = Date.now()
-                ntpCh.messages[0].send(b4a.from(JSON.stringify({
-                  type: 'ntp-pong', t0: msg.t0, t1, t2: Date.now(),
-                  groupId: msg.groupId, idx: msg.idx
-                })))
-              } else if (msg.type === 'ntp-pong') {
-                _handleNtpPong(msg)
-              }
-            } catch {}
-          }
-        }]
-      })
-      if (ntpCh) ntpCh.open()
+      _setupProtomux(conn)
     }
   })
 
   await start()
+}
+
+function _setupProtomux(conn) {
+  const mux = Protomux.from(conn)
+  const ch = mux.createChannel({
+    protocol: 'pearplay/v1',
+    onopen () {
+      const hello = JSON.stringify({
+        coreKey: b4a.toString(blobs.core.key, 'hex'),
+        beeKey: b4a.toString(bee.core.key, 'hex')
+      })
+      this.messages[0].send(b4a.from(hello))
+      console.error(ts(), '[roomApi] sent hello, beeKey:', b4a.toString(bee.core.key, 'hex').slice(0, 8))
+      channels.add(this)
+    },
+    onclose () { channels.delete(this) },
+    messages: [{
+      encoding: c.raw,
+      onmessage (raw) {
+        try {
+          const msg = JSON.parse(b4a.toString(raw))
+          if (msg.beeKey && msg.coreKey) {
+            console.error(ts(), '[roomApi] received hello from peer, beeKey:', msg.beeKey.slice(0, 8))
+            _openRemotePeer(msg).then(() => {
+              if (_onUpdate) _onUpdate({ type: 'track-added' })
+            }).catch(e => console.error(ts(), '[roomApi] openRemotePeer err:', e.message))
+          } else if (msg.type === 'play' || msg.type === 'pause') {
+            if (_onUpdate) _onUpdate(msg)
+          } else if (msg.type === 'peer-ready') {
+            if (_onUpdate) _onUpdate({ type: 'peer-ready', beeKey: msg.beeKey })
+          }
+        } catch {}
+      }
+    }]
+  })
+  if (ch) ch.open()
+
+  const ntpCh = mux.createChannel({
+    protocol: 'pearplay/ntp',
+    onopen () { ntpChannels.add(this) },
+    onclose () { ntpChannels.delete(this) },
+    messages: [{
+      encoding: c.raw,
+      onmessage (raw, ntpCh) {
+        try {
+          const msg = JSON.parse(b4a.toString(raw))
+          if (msg.type === 'ntp-ping') {
+            const t1 = Date.now()
+            ntpCh.messages[0].send(b4a.from(JSON.stringify({
+              type: 'ntp-pong', t0: msg.t0, t1, t2: Date.now(),
+              groupId: msg.groupId, idx: msg.idx
+            })))
+          } else if (msg.type === 'ntp-pong') {
+            _handleNtpPong(msg)
+          }
+        } catch {}
+      }
+    }]
+  })
+  if (ntpCh) ntpCh.open()
 }
 
 function _broadcast(msg) {
